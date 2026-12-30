@@ -1,0 +1,2682 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <script src="storage.js?v=1"></script>
+    <script>
+    /* GÖRÜNÜM (Masaüstü / Mobil) — index.html ve game.html ortak. Tercih localStorage 'px_layout'.
+       Masaüstü: sabit orantılı 1100px ölçek (telefonda küçülterek sığdırır). Mobil: esnek, ekrana yayılan düzen. */
+    (function () {
+        var KEY = 'px_layout', root = document.documentElement;
+        function stored() { const v=pxPrefs.get(KEY);return ['mobile','desktop'].includes(v)?v:null; }
+        function auto() { try { return (matchMedia('(pointer:coarse)').matches || Math.min(screen.width, screen.height) < 700) ? 'mobile' : 'desktop'; } catch (e) { return 'desktop'; } }
+        function apply(m) {
+            window.PX_LAYOUT = m;
+            root.classList.remove('layout-desktop', 'layout-mobile'); root.classList.add('layout-' + m);
+            var v = document.querySelector('meta[name="viewport"]');
+            if (v) v.setAttribute('content', m === 'desktop' ? 'width=1100' : 'width=device-width, initial-scale=1, viewport-fit=cover');
+            var bs = document.querySelectorAll('[data-layout]');
+            for (var i = 0; i < bs.length; i++) bs[i].classList.toggle('active', bs[i].getAttribute('data-layout') === m);
+            try { window.dispatchEvent(new Event('pxlayout')); } catch (e) { /* */ }
+        }
+        window.pxSetLayout = function (m) { m = (m === 'mobile') ? 'mobile' : 'desktop'; pxPrefs.set(KEY,m); apply(m); };
+        window.pxSyncLayoutButtons = function () { apply(window.PX_LAYOUT); };
+        window.PX_LAYOUT = stored() || auto(); apply(window.PX_LAYOUT);
+    })();
+    </script>
+    <title>PİXEL OF ERA V3 — Çok Oyunculu</title>
+    <!-- Sunucu (server.js) bu etikete kendi wss:// adresini yazar. Statik barındırıyorsan buraya
+         kendi adresini yaz: content="wss://oyun.siten.com/ws"  (boş = çevrimdışı/botlu mod) -->
+    <link rel="icon" href="data:,">
+    <meta name="px-ws-url" content="">
+    <style>
+        @font-face{font-family:'Press Start 2P';src:url('assets/era-ext.woff2') format('woff2');font-weight:400;font-style:normal;unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;font-display:swap}
+        @font-face{font-family:'Press Start 2P';src:url('assets/era.woff2') format('woff2');font-weight:400;font-style:normal;unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;font-display:swap}
+
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #050b14;
+            color: #fff;
+            font-family: 'Press Start 2P', monospace;
+            overflow: hidden;
+            user-select: none;
+        }
+
+        #gameCanvas {
+            display: block;
+            cursor: grab;
+        }
+        #gameCanvas:active {
+            cursor: grabbing;
+        }
+
+        /* Lobi / Ülke Seçim Ekranı Overlay */
+        #lobbyOverlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            background: rgba(5, 11, 20, 0.95);
+            z-index: 100;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .lobby-container {
+            background: rgba(15, 23, 42, 0.95);
+            border: 4px solid #f39c12;
+            padding: 30px;
+            width: 600px;
+            box-shadow: 8px 8px 0px #000;
+            text-align: center;
+        }
+
+        .nation-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 12px;
+            margin: 20px 0;
+            max-height: 300px;
+            overflow-y: auto;
+            padding-right: 5px;
+        }
+
+        .nation-card {
+            background: #1e293b;
+            border: 2px solid #fff;
+            padding: 12px;
+            cursor: pointer;
+            font-size: 9px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            box-shadow: 3px 3px 0px #000;
+            transition: 0.1s;
+        }
+
+        .nation-card:hover {
+            background: #334155;
+            transform: translate(-2px, -2px);
+            box-shadow: 5px 5px 0px #000;
+        }
+
+        .nation-card.selected {
+            border-color: #2ecc71;
+            background: #064e3b;
+        }
+
+        .color-box {
+            width: 20px;
+            height: 20px;
+            border: 2px solid #000;
+        }
+
+        .top-hud {
+            position: fixed;
+            top: 20px;
+            left: 20px;
+            right: 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            pointer-events: none;
+            z-index: 10;
+        }
+
+        .hud-box {
+            background: rgba(15, 23, 42, 0.95);
+            border: 3px solid #f39c12;
+            padding: 12px 18px;
+            font-size: 10px;
+            box-shadow: 4px 4px 0px #000;
+            pointer-events: auto;
+        }
+
+        .bottom-hud {
+            position: fixed;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(15, 23, 42, 0.95);
+            border: 4px solid #f39c12;
+            padding: 15px 25px;
+            display: flex;
+            gap: 15px;
+            align-items: center;
+            box-shadow: 6px 6px 0px #000;
+            z-index: 10;
+        }
+
+        .dice {
+            width: 35px;
+            height: 35px;
+            background: #fff;
+            color: #000;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 14px;
+            border: 2px solid #000;
+            font-weight: bold;
+        }
+
+        .pixel-btn {
+            background-color: #e74c3c;
+            color: #fff;
+            border: 3px solid #fff;
+            padding: 10px 15px;
+            font-size: 10px;
+            font-family: 'Press Start 2P', monospace;
+            font-weight: bold;
+            cursor: pointer;
+            box-shadow: 3px 3px 0px #000;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        #armyHint:not(:empty) { padding:6px; line-height:1.45; }
+        #armyBottom { width:min(490px,96vw); }
+        #armyContext .pixel-btn {width:100%;justify-content:center}
+        #armyHint { position:absolute; bottom:100%; width:100%; box-sizing:border-box; }
+        .pixel-btn:hover {
+            background-color: #c0392b;
+        }
+        .pixel-btn:disabled {
+            background-color: #7f8c8d;
+            cursor: not-allowed;
+        }
+
+        .pixel-btn-success {
+            background-color: #2ecc71;
+        }
+        .pixel-btn-success:hover {
+            background-color: #27ae60;
+        }
+
+        .pixel-btn-mode {
+            background-color: #3498db;
+        }
+        .pixel-btn-mode:hover {
+            background-color: #2980b9;
+        }
+
+        .timer-highlight {
+            color: #e74c3c;
+        }
+
+        /* SOL TARAF GAZETE MESAJLARI (ŞEFFAF CHAT) */
+        #leftNewspaperChat {
+            position: fixed;
+            top: 80px;
+            left: 20px;
+            width: 320px;
+            height: calc(100vh - 160px);
+            background: rgba(15, 23, 42, 0.4);
+            border: 2px dashed #f39c12;
+            box-shadow: 4px 4px 0px rgba(0,0,0,0.5);
+            display: flex;
+            flex-direction: column;
+            z-index: 12;
+            pointer-events: none;
+        }
+
+        #leftNewspaperChat .chat-header {
+            background: rgba(30, 41, 59, 0.6);
+            border-bottom: 2px solid #f39c12;
+            padding: 8px;
+            font-size: 9px;
+            color: #f39c12;
+            text-align: center;
+        }
+
+        #leftNewspaperChat .chat-messages {
+            flex: 1;
+            padding: 10px;
+            overflow-y: auto;
+            font-size: 8px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            word-break: break-word;
+        }
+
+        /* SAĞ TARAF GAZETE/DİPLOMASİ SİSTEMİ */
+        #rightSideSystem {
+            position: fixed;
+            top: 80px;
+            right: 20px;
+            z-index: 20;
+            pointer-events: auto;
+            display: flex;
+            flex-direction: column;
+            align-items: flex-end;
+        }
+
+        .main-gazette-btn {
+            position: relative;
+            background: #f39c12;
+            color: #000;
+            border: 3px solid #fff;
+            padding: 12px 18px;
+            font-size: 10px;
+            font-family: 'Press Start 2P', monospace;
+            font-weight: bold;
+            cursor: pointer;
+            box-shadow: 4px 4px 0px #000;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .badge-alert {
+            position: absolute;
+            top: -8px;
+            right: -8px;
+            background: #e74c3c;
+            color: #fff;
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            font-size: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border: 2px solid #fff;
+            animation: pulse 1s infinite alternate;
+        }
+
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            100% { transform: scale(1.2); }
+        }
+
+        .sub-menu {
+            display: none;
+            flex-direction: column;
+            gap: 5px;
+            margin-top: 10px;
+            width: 100%;
+        }
+
+        .sub-btn {
+            position: relative;
+            background: #1e293b;
+            color: #fff;
+            border: 2px solid #f39c12;
+            padding: 8px 12px;
+            font-size: 8px;
+            font-family: 'Press Start 2P', monospace;
+            cursor: pointer;
+            text-align: center;
+            box-shadow: 3px 3px 0px #000;
+        }
+
+        .sub-btn:hover {
+            background: #334155;
+        }
+
+        /* PENCERELER (Gazete Yazısı / Diplomasi / 1v1) */
+        .system-window {
+            display: none;
+            position: fixed;
+            top: 150px;
+            right: 20px;
+            width: 320px;
+            height: 380px;
+            background: rgba(15, 23, 42, 0.95);
+            border: 4px solid #f39c12;
+            box-shadow: 6px 6px 0px #000;
+            flex-direction: column;
+            z-index: 25;
+            pointer-events: auto;
+        }
+
+        .window-header {
+            background: #1e293b;
+            border-bottom: 3px solid #f39c12;
+            padding: 10px;
+            font-size: 8px;
+            color: #f39c12;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .close-btn {
+            color: #e74c3c;
+            cursor: pointer;
+            font-weight: bold;
+        }
+
+        .window-content {
+            flex: 1;
+            padding: 10px;
+            overflow-y: auto;
+            font-size: 8px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .country-item {
+            position: relative;
+            background: #1e293b;
+            border: 1px solid #475569;
+            padding: 8px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            cursor: pointer;
+        }
+
+        .country-item:hover {
+            background: #334155;
+        }
+
+        .flag-box {
+            width: 16px;
+            height: 16px;
+            border: 1px solid #fff;
+            display: inline-block;  
+        }
+
+        .msg-line {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .chat-input-area {
+            display: flex;
+            border-top: 3px solid #f39c12;
+            background: #0f172a;
+        }
+
+        .chat-input {
+            flex: 1;
+            background: #1e293b;
+            border: none;
+            color: #fff;
+            padding: 10px;
+            font-family: 'Press Start 2P', monospace;
+            font-size: 7px;
+            outline: none;
+        }
+
+        .chat-send-btn {
+            background: #2ecc71;
+            border: none;
+            color: #fff;
+            padding: 0 12px;
+            font-family: 'Press Start 2P', monospace;
+            font-size: 8px;
+            cursor: pointer;
+            border-left: 2px solid #000;
+        }
+        .chat-send-btn:disabled {
+            background: #7f8c8d;
+            cursor: not-allowed;
+        }
+    
+        /* ================= ÇOK OYUNCULU EKLER ================= */
+        .lobby-container input[type=text] {
+            width: 100%; box-sizing: border-box; background: #d3d3d3; border: 4px solid #fff; color: #000;
+            padding: 10px; font-family: 'Press Start 2P', monospace; font-size: 10px; text-align: center; outline: none;
+        }
+        .lobby-label { font-size: 8px; color: #94a3b8; margin: 12px 0 6px; text-align: left; }
+        .nation-card.taken { opacity: 0.35; cursor: not-allowed; }
+        .custom-color-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 8px; margin-bottom: 10px; }
+        .custom-color-row input[type=color] { width: 50px; height: 28px; border: 2px solid #fff; background: #000; padding: 0; cursor: pointer; }
+        #lobbyError { color: #e74c3c; font-size: 8px; line-height: 1.6; min-height: 14px; margin: 8px 0; }
+        .roster { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin: 14px 0; max-height: 240px; overflow-y: auto; }
+        .roster-item { display: flex; align-items: center; gap: 8px; background: #1e293b; border: 2px solid #475569; padding: 8px; font-size: 8px; text-align: left; }
+        .roster-item.me { border-color: #2ecc71; }
+        .bigCount { font-size: 34px; color: #f39c12; margin: 14px 0; min-height: 40px; }
+        .lobby-hint { font-size: 8px; line-height: 1.8; color: #94a3b8; }
+        .btn-row { display: flex; gap: 10px; justify-content: center; margin-top: 10px; }
+
+        #toastBox { position: fixed; top: 70px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; z-index: 60; pointer-events: none; align-items: center; }
+        .toast { background: rgba(15,23,42,0.97); border: 3px solid #f39c12; padding: 10px 14px; font-size: 8px; line-height: 1.6; max-width: 520px; box-shadow: 4px 4px 0 #000; }
+        .toast.war { border-color: #e74c3c; } .toast.peace { border-color: #2ecc71; } .toast.ally { border-color: #3498db; }
+        .toast.ok { border-color: #2ecc71; } .toast.bad { border-color: #e74c3c; }
+
+        #netBanner { display: none; position: fixed; top: 0; left: 0; right: 0; background: #e74c3c; color: #fff; font-size: 9px; text-align: center; padding: 8px; z-index: 200; }
+        #warInfo { display: none; max-width: 40vw; line-height: 1.7; border-color: #e74c3c; }
+        #giftBar { display: none; position: fixed; top: 70px; left: 50%; transform: translateX(-50%); z-index: 55; background: rgba(15,23,42,0.97); border: 3px solid #e84393; padding: 10px 14px; font-size: 8px; align-items: center; gap: 12px; box-shadow: 4px 4px 0 #000; }
+
+        #overOverlay { display: none; position: fixed; inset: 0; background: rgba(5,11,20,0.9); z-index: 150; align-items: center; justify-content: center; }
+
+        .chat-msg.news { border-left: 3px solid #f39c12; padding-left: 6px; background: rgba(30,41,59,0.6); }
+        .chat-msg.news.war { border-left-color: #e74c3c; } .chat-msg.news.peace { border-left-color: #2ecc71; } .chat-msg.news.ally { border-left-color: #3498db; }
+
+        #chat1v1Window { height: 500px; }
+        #diplomacyWindow { height: 420px; }
+        .diplo-actions { padding: 8px 10px; border-bottom: 2px solid #475569; display: flex; flex-direction: column; gap: 6px; font-size: 7px; }
+        .diplo-status { color: #f39c12; line-height: 1.6; }
+        .diplo-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+        .dbtn { font-family: 'Press Start 2P', monospace; font-size: 7px; line-height: 1.5; padding: 7px 4px; border: 2px solid #fff; cursor: pointer; color: #fff; box-shadow: 2px 2px 0 #000; }
+        .dbtn:disabled { background: #475569 !important; color: #94a3b8; cursor: not-allowed; border-color: #64748b; }
+        .dbtn.war { background: #e74c3c; } .dbtn.ally { background: #2980b9; } .dbtn.gift { background: #e84393; } .dbtn.peace { background: #27ae60; } .dbtn.neutral { background: #7f8c8d; }
+        .dbtn.armed { background: #f1c40f !important; color: #000; }
+        .prop-row { background: #0b3b2e; border: 2px solid #2ecc71; padding: 6px; display: flex; flex-direction: column; gap: 5px; }
+        .prop-row .btns { display: flex; gap: 5px; }
+        .section-title { color: #f39c12; font-size: 7px; margin-top: 4px; }
+        .country-item .rel { margin-left: auto; font-size: 10px; }
+        .country-item .cnt { font-size: 7px; color: #94a3b8; }
+        .country-item.dead { opacity: 0.4; }
+        .section-title.at-war {background:#922431;color:white;padding:9px;border-left:4px solid #ff6767}
+        .country-item.at-war {background:#511e27;border-color:#ae424b;color:#ffe5df}
+        .country-item.at-war:hover {background:#832c35}
+
+        /* pencereler sağdaki gazete alt-menüsünü örtmesin; küçük ekranlarda taşmasın */
+        .system-window { top: 215px; max-height: calc(100vh - 235px); }
+
+        /* ================= v2: bayrak (30x15 KİLİTLİ), renk çarkı, fetih, gazete ================= */
+        .flag30 { width: 30px; height: 15px; min-width: 30px; flex: none; image-rendering: pixelated; border: 1px solid #000; background: #334155; display: inline-block; vertical-align: middle; }
+        .lobby-cols { display: grid; grid-template-columns: 290px 1fr; gap: 14px; text-align: left; align-items: start; }
+        .lobby-container { max-height: 94vh; overflow-y: auto; }
+        #waitPanel .lobby-container, #lobbyBox { width: auto; max-width: 760px; }
+        #wheelBox{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:6px;padding:10px;background:#07121f;border:1px solid #435363;border-radius:10px;margin:10px auto;max-width:330px}
+        .sw{position:relative;aspect-ratio:1;border:1px solid #ffffff40;border-radius:5px;cursor:pointer;padding:0;box-shadow:inset 0 -3px #0002;transition:transform .12s}
+        .sw:focus-visible{outline:2px solid #ffca75;outline-offset:2px}
+        .sw.mine:after{content:'✓';font:bold 15px Arial;color:white;text-shadow:0 1px 3px black}
+        #wheelHint{border-left:5px solid var(--picked,#64748b);padding-left:9px;line-height:1.6;color:#dfebec}
+        #waitPanel .lobby-label{color:#ffcf80}
+        #waitPanel .roster-item{border-radius:5px}
+        .sw:hover:not(.taken) { transform: scale(1.18); border-color: #fff; }
+        .sw.mine { border: 3px solid #fff; box-shadow: 0 0 0 3px #2ecc71; }
+        .sw.taken { cursor: not-allowed; opacity: 0.45; }
+        .sw.taken::before, .sw.taken::after { content: ''; position: absolute; left: 50%; top: -3px; width: 3px; height: 28px; background: #e74c3c; border: 1px solid #000; transform: translateX(-50%) rotate(45deg); }
+        .sw.taken::after { transform: translateX(-50%) rotate(-45deg); }
+        .rank-table { display: grid; gap: 4px; margin-top: 10px; max-height: 300px; overflow-y: auto; text-align: left; }
+        .rank-row { display: grid; grid-template-columns: 26px 36px 1fr 70px 70px; gap: 6px; align-items: center; font-size: 8px; background: #1e293b; border: 2px solid #475569; padding: 6px; }
+        .rank-row.me { border-color: #2ecc71; } .rank-row.top { border-color: #f1c40f; }
+        .pts-box { font-size: 8px; text-align: center; line-height: 1.6; border: 3px solid #f1c40f; padding: 5px 9px; color: #f1c40f; background: #0b1220; }
+        .pts-box span { font-size: 14px; color: #fff; }
+        #captureBarWrap { position: fixed; left: 0; right: 0; bottom: 0; height: 12px; background: rgba(0,0,0,0.7); border-top: 2px solid #f39c12; z-index: 70; pointer-events: none; display: none; }
+        #captureBar { height: 100%; width: 0%; background: repeating-linear-gradient(45deg, #2ecc71 0 8px, #27ae60 8px 16px); }
+        #captureLabel { position: absolute; left: 50%; top: -14px; transform: translateX(-50%); font-size: 7px; color: #fff; text-shadow: 1px 1px 0 #000; }
+        #capitalPrompt { display: none; position: fixed; left: 50%; bottom: 118px; transform: translateX(-50%); z-index: 75; background: rgba(15,23,42,0.98); border: 3px solid #2ecc71; padding: 10px 14px; font-size: 9px; align-items: center; gap: 12px; box-shadow: 4px 4px 0 #000; }
+        #leftNewspaperChat { pointer-events: none; }
+        #leftNewspaperChat .chat-messages { pointer-events: auto; overflow-y: auto; }
+        #leftNewspaperChat.collapsed .chat-messages { display: none; }
+        #leftNewspaperChat.collapsed { height: auto !important; }
+        .news-item { display: flex; align-items: flex-start; gap: 6px; padding: 5px 6px; margin-bottom: 4px; background: rgba(30,41,59,0.6); border-left: 3px solid #f39c12; font-size: 7px; line-height: 1.6; }
+        .news-item.war { border-left-color: #e74c3c; } .news-item.peace { border-left-color: #2ecc71; } .news-item.ally { border-left-color: #3498db; }
+        .news-item .who { display: flex; flex-direction: column; gap: 2px; flex: none; }
+        .news-item .nm { flex: none; max-width: 90px; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .news-item .tx { flex: 1; text-align: right; word-break: break-word; color: #e2e8f0; }
+        .country-item .flag30 { margin-right: 2px; }
+        .lock-note { font-size: 7px; color: #f1c40f; line-height: 1.6; }
+
+        .lobby-container .pixel-btn { justify-content: center; }
+
+        /* ================= GÖRÜNÜM: MASAÜSTÜ / MOBİL + DOKUNMATİK ================= */
+        html, body { overscroll-behavior: none; }
+        #gameCanvas { touch-action: none; -webkit-tap-highlight-color: transparent; }
+        .layout-toggle { position: fixed; top: 8px; right: 8px; z-index: 900; display: flex; align-items: center; gap: 6px; background: rgba(8, 14, 32, 0.95); border: 3px solid #fff; padding: 4px 6px; box-shadow: 3px 3px 0 #000; font-size: 7px; }
+        .lt-btn { font-family: 'Press Start 2P', monospace; font-size: 7px; padding: 7px 8px; background: #334155; color: #fff; border: 2px solid #fff; cursor: pointer; }
+        .lt-btn.active { background: #2ecc71; color: #000; }
+        html.layout-mobile .lt-label { display: none; }
+        html.layout-mobile #lobbyOverlay { height: 100dvh; }
+        html.layout-mobile #lobbyBox, html.layout-mobile #overOverlay .lobby-container { width: 98vw; max-width: min(98vw, 600px); padding: 12px; box-sizing: border-box; margin-top: 34px; max-height: calc(100dvh - 48px); border-width: 3px; }
+        html.layout-mobile .lobby-cols { grid-template-columns: 1fr; }
+        html.layout-mobile #lobbyBox input { width: 100%; box-sizing: border-box; }
+        html.layout-mobile .btn-row { flex-wrap: wrap; }
+        html.layout-mobile .bigCount { font-size: 26px; }
+        html.layout-mobile .roster { grid-template-columns: 1fr 1fr; max-height: 150px; }
+        html.layout-mobile .top-hud { top: 6px; left: 6px; right: 52px; gap: 4px; flex-wrap: wrap; justify-content: flex-start; }
+        html.layout-mobile .hud-box { padding: 6px 8px; font-size: 7px; border-width: 2px; box-shadow: 2px 2px 0 #000; }
+        html.layout-mobile .bottom-hud { left: 6px; right: 6px; bottom: 6px; transform: none; padding: 8px; gap: 8px; flex-wrap: wrap; justify-content: center; border-width: 3px; box-shadow: 3px 3px 0 #000; }
+        html.layout-mobile .dice { width: 28px; height: 28px; }
+        html.layout-mobile #turnStatus { max-width: 100% !important; flex-basis: 100%; text-align: center; font-size: 7px !important; order: 5; }
+        html.layout-mobile .bottom-hud .pixel-btn { font-size: 8px; padding: 9px 10px; }
+        html.layout-mobile #leftNewspaperChat { top: 62px; left: 6px; width: min(54vw, 240px); height: 24vh; }
+        html.layout-mobile #rightSideSystem { top: 62px; right: 6px; }
+        html.layout-mobile .system-window { top: 100px; left: 6px; right: 6px; width: auto; height: min(62vh, 420px); max-height: calc(100dvh - 140px); }
+        html.layout-mobile #chat1v1Window, html.layout-mobile #diplomacyWindow { height: min(66vh, 480px); }
+        html.layout-mobile #capitalPrompt { bottom: 132px; width: 94vw; box-sizing: border-box; flex-wrap: wrap; justify-content: center; }
+        html.layout-mobile #giftBar { width: 94vw; box-sizing: border-box; flex-wrap: wrap; justify-content: center; top: 100px; }
+        html.layout-mobile #toastBox { top: 56px; }
+        html.layout-mobile .toast { max-width: 92vw; }
+        html.layout-mobile .rank-row { grid-template-columns: 22px 32px 1fr 52px 60px; font-size: 7px; gap: 4px; }
+        html.layout-mobile .diplo-grid { gap: 6px; }
+        html.layout-mobile .dbtn { padding: 10px 4px; font-size: 7px; }
+    </style>
+</head>
+<body>
+
+    <div id="netBanner"></div>
+    <div id="toastBox"></div>
+
+    <!-- Giriş (ana menüden gelinmediyse) ve Lobi: bekleme odası + RENK ÇARKI (renk yalnızca burada seçilir) -->
+    <div id="lobbyOverlay">
+        <div class="layout-toggle">
+            <span class="lt-label">GÖRÜNÜM:</span>
+            <button class="lt-btn" data-layout="desktop" onclick="pxSetLayout('desktop')">MASAÜSTÜ</button>
+            <button class="lt-btn" data-layout="mobile" onclick="pxSetLayout('mobile')">MOBİL</button>
+        </div>
+        <div class="lobby-container" id="lobbyBox">
+            <div id="joinPanel">
+                <h2 style="font-size: 14px; color: #f39c12; margin-bottom: 10px;">Savaşa Katıl</h2>
+                <div class="lobby-label">ÜLKE ADI</div>
+                <input type="text" id="nameInput" maxlength="16" placeholder="ÜLKE ADI" autocomplete="off">
+                <div class="lobby-label">BAYRAĞIN (ana menüde düzenlenir)</div>
+                <div style="text-align:left;"><img id="joinFlagPreview" class="flag30" alt="bayrak"></div>
+                <div class="lobby-label">SUNUCU (boş bırakırsan ÇEVRİMDIŞI, botlarla oynarsın)</div>
+                <input type="text" id="serverInput" placeholder="wss://oyun.siten.com/ws" autocomplete="off" spellcheck="false">
+                <div id="lobbyError"></div>
+                <div class="btn-row">
+                    <button class="pixel-btn pixel-btn-success" id="joinGameBtn" onclick="joinFromForm()">KATIL</button>
+                    <button class="pixel-btn pixel-btn-mode" onclick="location.href='index.html'">ANA MENÜ</button>
+                </div>
+            </div>
+            <div id="waitPanel" style="display:none;">
+                <h2 style="font-size: 14px; color: #f39c12;" id="waitTitle">LOBİ</h2>
+                <div class="lobby-hint" id="waitMode"></div>
+                <div class="bigCount" id="waitBig"></div>
+                <div class="lobby-hint" id="waitHint"></div>
+                <div class="lobby-cols">
+                    <div>
+                        <div class="lobby-label">ÜLKE RENGİ · <span id="freeColors"></span></div>
+                        <div id="wheelBox" role="group" aria-label="Ülke renkleri"></div>
+                        <div class="lobby-hint" id="wheelHint" aria-live="polite"></div>
+                    </div>
+                    <div>
+                        <div class="lobby-label" id="rosterLabel">OYUNCULAR</div>
+                        <div class="roster" id="roster"></div>
+                    </div>
+                </div>
+                <div id="lobbyError2" style="color:#e74c3c;font-size:8px;min-height:12px;"></div>
+                <button class="pixel-btn" style="margin:0 auto;" onclick="leaveToMenu()">AYRIL</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="overOverlay">
+        <div class="lobby-container" style="width:520px;">
+            <h2 style="font-size: 16px; color: #f39c12;">OYUN BİTTİ</h2>
+            <div class="bigCount" style="font-size:12px; line-height:1.6;" id="overWinner"></div>
+            <div class="lobby-hint" id="overReason"></div>
+            <div id="overTable" class="rank-table"></div>
+            <div class="lobby-hint" id="overExp" style="color:#f1c40f;margin-top:10px;"></div>
+            <div class="btn-row"><button class="pixel-btn pixel-btn-success" onclick="leaveToMenu()">YENİDEN OYNA</button><button class="pixel-btn pixel-btn-mode" onclick="location.href='index.html'">ANA MENÜ</button></div>
+        </div>
+    </div>
+
+    <div class="top-hud">
+        <div class="hud-box"><img id="ownCountryFlag" alt="Ülke bayrağı" width="30" height="15" style="image-rendering:pixelated"> <span id="ownCountryName"></span></div>
+        <div class="hud-box" id="phaseInfo">DURUM: LOBİ</div>
+        <div class="hud-box" id="warInfo"></div>
+        <div class="hud-box" id="playerInfo">KALAN PİKSEL: 25</div>
+    </div>
+
+    <div id="giftBar"><span id="giftBarText"></span><input id="giftAmount" type="number" aria-label="Puan miktarı" min="1" step="1" value="1" style="width:64px;padding:8px"><button class="pixel-btn pixel-btn-success" onclick="confirmGift()">GÖNDER</button><button class="pixel-btn" onclick="exitGiftMode()">İPTAL</button></div>
+
+    <canvas id="gameCanvas"></canvas>
+    <button id="leaveMatch" class="pixel-btn" style="display:none;position:fixed;left:12px;bottom:12px;z-index:85;background:#742e30;font-size:9px" onclick="if(confirm('Maçtan çıkıp ana menüye dönmek istiyor musun?')) leaveToMenu()">OYUNDAN ÇIK</button>
+
+    <!-- SOL TARAF GAZETE CHAT'İ (ŞEFFAF ARAYÜZ) -->
+    <div id="leftNewspaperChat">
+        <div class="chat-header">GAZETE HABERLERİ <span id="newsToggle" onclick="toggleNews()" title="Daralt/Genişlet" style="cursor:pointer;float:right;pointer-events:auto;">▼</span></div>
+        <div class="chat-messages" id="newspaperChatMessages">
+            <!-- Mesajlar buraya akacak -->
+        </div>
+    </div>
+
+    <!-- SAĞ TARAF GAZETE SİSTEMİ BUTONU VE ALT MENÜSÜ -->
+    <link rel="stylesheet" href="industry.css?v=council1">
+    <div id="rightSideSystem">
+        <button class="main-gazette-btn" id="industryToggle" type="button" aria-expanded="false" aria-controls="industries" onclick="toggleIndustries()" hidden><span class="plantIcon"></span>SANAYİLER</button>
+        <section id="industries" class="industryPanel" hidden>
+            <div class="industryHead"><span>İNŞA ET</span><span id="industryPoints"></span></div>
+            <div id="industryList"></div>
+            <footer id="industryIncome"></footer>
+            <footer>Uçak fabrikası 12×4, diğerleri 4×4 · 15 sn<br>Yönetmek için tesise sağ tıkla.</footer>
+        </section>
+        <section id="production" class="industryPanel" hidden>
+            <div class="industryHead"><span id="plantTitle"></span><button onclick="closeBuildingDetail()" aria-label="Kapat">×</button></div>
+            <div id="plantState"></div>
+            <button id="fixSite" class="full" hidden onclick="Net.send({t:'repair',id:selectedBuildingId})">TAMİR ET · 2 puan · 5 sn</button>
+            <button id="growCity" class="full" hidden onclick="Net.send({t:'upgrade_city',id:selectedBuildingId})"></button>
+            <div id="flightPanel"></div>
+            <div id="plantProduct" hidden>
+                <div style="margin-top:12px;color:#d7c8a7;font:900 11px monospace">ÜRET</div>
+                <div id="chooseProduct"></div>
+                <div id="budgetBox" hidden>
+                    <input id="budget" type="range" aria-label="Harcanacak puan" oninput="refreshBudget()">
+                    <div id="budgetTicks"></div>
+                    <output id="orderSummary" for="budget"></output>
+                    <button id="produceNow" class="full" onclick="placeOrder()">ÜRET</button>
+                </div>
+            </div>
+        </section>
+        <button class="main-gazette-btn" onclick="toggleSubMenu()">
+            <span>📰</span> GAZETE
+            <div id="mainAlertBadge" class="badge-alert" style="display:none;">!</div>
+        </button>
+
+        <div id="subMenu" class="sub-menu">
+            <button class="sub-btn" id="unionBtn" onclick="openCouncil('union')">ORTAK İTTİFAK</button>
+            <button class="sub-btn" onclick="openCouncil('army')">OYUN ANALİZİ</button>
+            <button class="sub-btn" onclick="openWindow('diplomacyWindow')">
+                DİPLOMASİ
+                <div id="diplomacyAlertBadge" class="badge-alert" style="display:none;">!</div>
+            </button>
+            <button class="sub-btn" onclick="openWindow('gazetteWriteWindow')">
+                GAZETE YAZISI
+            </button>
+            <button class="sub-btn" id="layoutSubBtn" onclick="pxSetLayout(window.PX_LAYOUT === 'mobile' ? 'desktop' : 'mobile')">
+                GÖRÜNÜM: MOBİL
+            </button>
+        </div>
+    </div>
+    <div id="armyBottom" style="display:none;position:fixed;bottom:14px;left:50%;transform:translateX(-50%);z-index:80">
+        <div id="armyHint" style="font-size:9px;color:#fff;background:#17242c;text-align:center"></div>
+    </div>
+    <div id="armyContext" hidden style="position:fixed;z-index:150;background:#18222b;border:2px solid white;padding:5px">
+        <button id="diveBtn" class="pixel-btn" onclick="armyAction('dive')">SUYUN DİBİNE DAL</button>
+        <button id="subFire" class="pixel-btn" onclick="armyAction('sub_fire')"></button>
+        <button id="occupyBtn" class="pixel-btn" onclick="beginOccupation()">İŞGAL ET</button>
+        <button id="armySplit" class="pixel-btn" onclick="armyAction('split_army')">BÖL (100)</button>
+        <button id="armyMerge" class="pixel-btn" onclick="armyAction('merge_army')">BİRLEŞTİR</button>
+        <button class="pixel-btn" onclick="document.getElementById('armyContext').hidden=true">KAPAT</button>
+    </div>
+
+    <!-- PENCERE: GAZETE YAZISI (SAĞ) -->
+    <div id="gazetteWriteWindow" class="system-window">
+        <div class="window-header">
+            <span>GAZETE YAZISI YAZ</span>
+            <span class="close-btn" onclick="closeWindow('gazetteWriteWindow')">X</span>
+        </div>
+        <div class="window-content" style="justify-content: flex-end;">
+            <p style="font-size:7px; color:#aaa; margin-bottom:auto;">Buraya yazacağınız duyuru sol taraftaki genel gazetede yayınlanacaktır.</p>
+        </div>
+        <div class="chat-input-area">
+            <input type="text" id="gazetteInput" class="chat-input" placeholder="Gazeteye yaz..." maxlength="60" onkeydown="if(event.key==='Enter') sendGazetteMessage()">
+            <button id="gazetteSendBtn" class="chat-send-btn" onclick="sendGazetteMessage()">GÖNDER</button>
+        </div>
+    </div>
+
+    <!-- PENCERE: DİPLOMASİ LİSTESİ -->
+    <div id="diplomacyWindow" class="system-window">
+        <div class="window-header">
+            <span>DİPLOMASİ ÜLKELERİ</span>
+            <span class="close-btn" onclick="closeWindow('diplomacyWindow')">X</span>
+        </div>
+        <div class="window-content" id="diplomacyCountryList">
+            <!-- Katılan ülkeler listesi -->
+        </div>
+    </div>
+
+    <!-- PENCERE: 1v1 DİPLOMASİ (butonlar + özel mesajlaşma) -->
+    <div id="chat1v1Window" class="system-window">
+        <div class="window-header">
+            <span id="chat1v1Title" style="display:flex;align-items:center;gap:6px;">1v1 DİPLOMASİ</span>
+            <span class="close-btn" onclick="closeWindow('chat1v1Window')">X</span>
+        </div>
+        <div class="diplo-actions" id="diploActions"></div>
+        <div class="window-content" id="chat1v1Messages">
+            <!-- 1v1 Özel mesajlar -->
+        </div>
+        <div class="chat-input-area">
+            <input type="text" id="chat1v1Input" class="chat-input" placeholder="Özel mesaj..." maxlength="60" onkeydown="if(event.key==='Enter') send1v1Message()">
+            <button id="chat1v1SendBtn" class="chat-send-btn" onclick="send1v1Message()">GÖNDER</button>
+        </div>
+    </div>
+
+    <div class="bottom-hud" style="display:none">
+        <div style="display: flex; gap: 8px; align-items: center;" id="hudLeftArea">
+            <div class="dice" id="dice1">?</div>
+            <div class="dice" id="dice2">?</div>
+        </div>
+
+        <!-- FIRÇA MODU SEÇENEĞİ -->
+        <button class="pixel-btn pixel-btn-mode" id="brushToggleBtn" onclick="toggleBrushMode()"><span>🖌️</span> MOD: FIRÇA</button>
+        <button class="pixel-btn" id="relocBtn" style="display:none;" onclick="toggleRelocate()">🚩 BAŞKENT TAŞI (−2)</button>
+
+        <div id="turnStatus" style="font-size: 8px; line-height: 1.6; max-width: 250px;">
+            Haritadan başkentini seçmek için kara parçasına tıkla!
+        </div>
+        <div id="turnTimer" class="timer-highlight" style="font-size: 10px;">30s</div>
+        <div id="ptsBox" class="pts-box" title="Para / Ekonomi">PARA<br><span id="ptsVal">0</span></div>
+        <div id="ecoBox" class="pts-box" style="min-width:170px;font-size:8px;line-height:1.7;text-align:left;">
+            <div>Gelir: <span id="ecoIncome">+0</span> /30sn</div>
+            <div>Bakım: <span id="ecoUpkeep">-0</span></div>
+            <div>Piyade: <span id="ecoInf">0</span> Tank: <span id="ecoTank">0</span></div>
+            <div>Fabrika: <span id="ecoFac">0</span> Sonraki: <span id="ecoNext">30s</span></div>
+            <div id="productionStatus" aria-live="polite"></div>
+        </div>
+    </div>
+
+    <!-- Başkent onayı (alt çubuk) -->
+    <div id="capitalPrompt">
+        <span id="capitalPromptText">Bu başkenti onaylıyor musunuz?</span>
+        <button class="pixel-btn pixel-btn-success" onclick="capitalAnswer(true)">EVET</button>
+        <button class="pixel-btn" onclick="capitalAnswer(false)">HAYIR</button>
+    </div>
+
+    <!-- Zamanlı fetih ilerleme çubuğu (ekranın altı) -->
+    <div id="captureBarWrap"><div id="captureBar"></div><span id="captureLabel"></span></div>
+
+    <!-- PAYLAŞILAN OYUN ÇEKİRDEĞİ: server/core.js ile BİREBİR aynı olmalı (npm run sync) -->
+    <script src="pixel_map.js?v=arsenal"></script>
+    <section id="councilPanel" class="industryPanel" hidden>
+        <div class="industryHead"><strong id="councilTitle"></strong><button onclick="closeAllWindows()" aria-label="Kapat">✕</button></div>
+        <div id="councilTabs"></div><div id="councilBody"></div>
+    </section>
+    <script src="core.js?v=duel4"></script>
+    <script src="aviation.js?v=council1"></script>
+    <script src="industry.js?v=3"></script>
+    <script src="council.js?v=3"></script>
+    <script>
+        /* ====================================================================
+         *  İSTEMCİ v2 — sadece "niyet" gönderir, durum sunucudan (veya yerel
+         *  otoriter simülasyondan) gelir. Kurallar PXCore (px-core) içindedir.
+         * ================================================================== */
+        const originalRules=PXCore;
+        const {ROWS,COLS,N,PALETTE}=PXCore;
+        let LAND_MASK=PXCore.LAND_MASK;
+
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+
+        let scale = 1.2;
+        // At closest zoom, retain the classic icon dimensions. Art coordinates
+        // are converted to map cells once; camera zoom then applies normally.
+        const armyArtPixelsPerCell = 20;
+        let offsetX = window.innerWidth / 4;
+        let offsetY = 50;
+        let isDragging = false;
+        let isPainting = false;
+        let brushMode = true; // true: Fırça (Sürükleyerek), false: Tek Tık
+        let startX, startY;
+        const gridSize = 1; // one logical ownership cell is one original map pixel
+
+        /* ---------------------------------------------------------------- durum */
+        let ui = 'FORM'; // FORM | CONNECTING | WAITING | GAME
+        const S = {
+            me: 0, cfg: null, roomName: '', phase: 'LOBBY', timer: 0, round: 0, countdown: null, wait: 0, n: 0, min: 10, max: 20,
+            players: new Map(), flags: new Map(), grid: null, pending: new Map(), seaExpiries: new Map(), activeCaptures: new Map(),
+            wars: [], allies: [], props: [], locks: [],
+            you: { pool: 0, points: 0, dice: [0, 0], capital: -1, alive: true, queue: 0, needCap: false, capDue: 0, giftCd: 0 },
+            gift: null, mode: 'local', capCand: -1, relocating: false, navalAt: Infinity, navToast: false, capBar: null, match: ''
+        };
+        let canChatGazette = true;
+        let canChat1v1 = true;
+        let active1v1Partner = null;
+        let unreadMessages = {};
+        let private1v1Logs = {};
+        let centeredOnCapital = false;
+        let joinRoomId = '';
+        let joinMode = '';   // 'lobby' | 'duel' (ana menüden gelir; sunucu uygun odayı seçer)
+
+        const SEA_RGB = [140, 145, 130], LAND_RGB = [226, 214, 191]; // GrandStrategyMap pixel palette
+        const $ = (id) => document.getElementById(id);
+
+        function escapeHtml(string) {
+            return String(string).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+        }
+        function safeColor(c) { return /^#[0-9a-fA-F]{6}$/.test(c) ? c : '#ffffff'; }
+        function store(kind, k, v) {
+            if(kind==='local')return v===undefined?pxPrefs.get(k):pxPrefs.set(k,v);
+            try { const st = kind === 'session' ? sessionStorage : localStorage; if (v === undefined) return st.getItem(k); if (v === null) st.removeItem(k); else st.setItem(k, v); } catch (e) { /* depolama kapalı */ }
+            return null;
+        }
+        function pl(id) { return S.players.get(id); }
+
+        /* ================================================ BAYRAK (30x15 KİLİTLİ) ====
+         * Bayrak = 450 piksel x RGB = 1350 bayt -> base64 (1800 karakter). Ana menüde üretilir,
+         * sunucuya yalnızca bu biçimde gönderilir; her yerde 30x15 oranıyla çizilir. */
+        const FLAG_RE = /^[A-Za-z0-9+/]{1800}$/;
+        const flagCache = new Map();
+        function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+        function flagCanvasFromB64(b64) {
+            if (typeof b64 !== 'string' || !FLAG_RE.test(b64)) return null;
+            const bin = atob(b64);
+            const cv = document.createElement('canvas'); cv.width = 30; cv.height = 15;
+            const c = cv.getContext('2d'); const img = c.createImageData(30, 15);
+            for (let i = 0; i < 450; i++) {
+                img.data[i * 4] = bin.charCodeAt(i * 3); img.data[i * 4 + 1] = bin.charCodeAt(i * 3 + 1);
+                img.data[i * 4 + 2] = bin.charCodeAt(i * 3 + 2); img.data[i * 4 + 3] = 255;
+            }
+            c.putImageData(img, 0, 0);
+            return cv;
+        }
+        function defaultFlagCanvas(seedStr) { // bayrağı olmayanlar (botlar) için kimliğe göre sabit üçlü şerit
+            const h = hashStr(seedStr || 'x');
+            const cols = [0, 1, 2].map(i => `hsl(${(h >> (i * 7)) % 360}, 65%, ${40 + ((h >> (i * 3)) % 25)}%)`);
+            const cv = document.createElement('canvas'); cv.width = 30; cv.height = 15; const c = cv.getContext('2d');
+            const vertical = (h & 1) === 1;
+            for (let i = 0; i < 3; i++) { c.fillStyle = cols[i]; if (vertical) c.fillRect(i * 10, 0, 10, 15); else c.fillRect(0, i * 5, 30, 5); }
+            return cv;
+        }
+        function flagFor(id) {
+            const key = S.flags.get(id) || '';
+            const p = S.players.get(id);
+            let e = flagCache.get(id);
+            if (e && e.key === key) return e;
+            const cv = flagCanvasFromB64(key) || defaultFlagCanvas((p ? p.name : '') + id);
+            e = { key: key, canvas: cv, url: cv.toDataURL('image/png') };
+            flagCache.set(id, e);
+            return e;
+        }
+        function flagImg(id) { return `<img class="flag30" width="30" height="15" src="${flagFor(id).url}" alt="">`; }
+        function myFlagB64() { const f = store('local', 'px_flag'); return (f && FLAG_RE.test(f)) ? f : ''; }
+
+        /* ------------------------------------------------------------- toast */
+        const toastSeen = {};
+        function toast(text, kind, ms) {
+            const box = $('toastBox');
+            while (box.children.length >= 4) box.removeChild(box.firstChild);
+            const d = document.createElement('div');
+            d.className = 'toast ' + (kind || '');
+            d.textContent = text;
+            box.appendChild(d);
+            setTimeout(() => { if (d.parentNode) d.parentNode.removeChild(d); }, ms || 4500);
+        }
+        function toastOnce(key, text, kind, gap) {
+            const now = Date.now();
+            if (toastSeen[key] && now - toastSeen[key] < (gap || 1800)) return;
+            toastSeen[key] = now; toast(text, kind);
+        }
+
+        /* ===================================================== AĞ KATMANI ====
+         *   LocalTransport : tarayıcıda PXCore.Room (botlu, çevrimdışı)
+         *   WsTransport    : VPS üzerindeki Node sunucusu (Cloudflare arkasında wss://)
+         * ================================================================= */
+        class LocalTransport {
+            constructor(onMsg, onStatus) { this.onMsg = onMsg; this.onStatus = onStatus; this.stopped = false; }
+            connect(first) {
+                const seed = (Math.random() * 0x7fffffff) | 0;
+                // çevrimdışı: 60 sn yerine 12 sn sonra botlarla başlar (diğer her kural aynı)
+                const duel = ['duel','teams'].includes(first?.mode);
+                const cfg = duel ? { MAP:'teams',MAX_ROUNDS:100,END_COUNTRIES:1,MIN_PLAYERS: 2, MAX_PLAYERS: 2, BOT_FILL_TO: 2, LOBBY_COUNTDOWN: 5, LOBBY_WAIT_SECONDS: 6, WAR_PROTECTION_ROUNDS: 15, EXP_REWARDS: [30, 0] } : { LOBBY_WAIT_SECONDS: 12 };
+                const mode=first?.mode,cap=({islands:15,classic:26})[mode];
+                if(cap)Object.assign(cfg,{MIN_PLAYERS:cap,MAX_PLAYERS:cap,BOT_FILL_TO:cap,MAP:mode==='classic'?undefined:mode,WAR_PROTECTION_ROUNDS:5});
+                cfg.seed=mode==='islands'?seed:0;
+                const rules=originalRules.forMap(cfg.MAP,cfg.seed);
+                this.room = new rules.Room({ id: 'local', name: duel ? 'Yerel Düello' : 'Yerel Sunucu', rng: PXCore.mulberry32(seed), config: cfg });
+                const send = (msg) => {
+                    const copy = JSON.parse(JSON.stringify(msg)); // ağ benzetimi: nesne paylaşımı yok
+                    setTimeout(() => { if (!this.stopped) this.onMsg(copy); }, 0);
+                };
+                const r = this.room.join(send, { name: first.name, flag: first.flag });
+                if (!r.ok) { setTimeout(() => this.onMsg({ t: 'error', code: r.code, text: r.text }), 0); return; }
+                this.pid = r.pid;
+                this.onStatus('open');
+                this.last = Date.now(); this.acc = 0;
+                this.timer = setInterval(() => {
+                    const now = Date.now(); this.acc += now - this.last; this.last = now;
+                    let steps = Math.min(1200, Math.floor(this.acc / 100));
+                    this.acc = Math.min(this.acc, 100000) - Math.floor(this.acc / 100) * 100;
+                    for (let i = 0; i < steps; i++) this.room.advance(100);
+                }, 100);
+            }
+            send(msg) {
+                if (this.stopped || !this.room || !this.pid) return;
+                if (msg.t === 'ping' || msg.t === 'leave') return;
+                this.room.receive(this.pid, JSON.parse(JSON.stringify(msg)));
+            }
+            close() { this.stopped = true; clearInterval(this.timer); }
+        }
+
+        const SEQ_TYPES = ['paint', 'gift', 'capital', 'color', 'chat', 'dm', 'propose', 'respond', 'war', 'unally', 'build', 'produce', 'buy_factory', 'move_infantry', 'move_group', 'occupy', 'place_infantry', 'create_army', 'split_army', 'merge_army','dive','sub_fire','flight','upgrade_runway','repair','upgrade_city'];
+        class WsTransport {
+            constructor(url, onMsg, onStatus) {
+                this.url = url; this.onMsg = onMsg; this.onStatus = onStatus;
+                this.token = null; this.joined = false; this.everOpen = false; this.stopped = false; this.tries = 0; this.seq = 0;
+            }
+            connect(first, token) { this.first = first; this.token = token || null; this.openSocket(); }
+            openSocket() {
+                let ws;
+                try { ws = new WebSocket(this.url); } catch (e) { this.onStatus('failed'); return; }
+                this.ws = ws;
+                ws.onopen = () => {
+                    this.everOpen = true; this.tries = 0; this.onStatus('open');
+                    this.raw(this.token ? { t: 'resume', token: this.token } : this.first);
+                    clearInterval(this.hb);
+                    this.hb = setInterval(() => this.raw({ t: 'ping', ts: Date.now() }), 25000);
+                };
+                ws.onmessage = (e) => {
+                    let m; try { m = JSON.parse(e.data); } catch (err) { return; }
+                    if (ws!==this.ws) return;
+                    if (m.t==='welcome'||m.t==='seq_sync') {
+                        if(Number.isSafeInteger(m.lastSeq)) this.seq=Math.max(this.seq,m.lastSeq);
+                        if(m.t==='seq_sync') {
+                            toastOnce('seq_sync','Bağlantı eşitlendi. Son emrini tekrar ver.','warn');
+                            return;
+                        }
+                        this.token = m.token; this.joined = true; store('session', 'px_token', m.token);
+                    }
+                    if ((m.t === 'error' && m.code === 'resume_failed') || m.t === 'room_closed') { this.token = null; this.joined = false; store('session', 'px_token', null); }
+                    this.onMsg(m);
+                };
+                ws.onclose = () => {
+                    clearInterval(this.hb);
+                    if (this.stopped) return;
+                    if (this.joined && this.tries < 12) {
+                        this.tries++;
+                        this.onStatus('reconnecting', this.tries);
+                        setTimeout(() => { if (!this.stopped) this.openSocket(); }, Math.min(10000, 1000 * Math.pow(2, this.tries - 1)));
+                    } else {
+                        this.onStatus(this.everOpen ? 'closed' : 'failed');
+                    }
+                };
+                ws.onerror = () => { /* onclose ele alır */ };
+            }
+            raw(m) { if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify(m)); }
+            send(m) {
+                if (m.t==='union'||SEQ_TYPES.indexOf(m.t) >= 0) m = Object.assign({ seq: ++this.seq }, m);
+                this.raw(m);
+            }
+            close() {
+                this.stopped = true; clearInterval(this.hb);
+                try { if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify({ t: 'leave' })); } catch (e) { /* */ }
+                try { this.ws && this.ws.close(); } catch (e) { /* */ }
+            }
+        }
+
+        const Net = {
+            t: null,
+            send(m) { if (this.t) this.t.send(m); },
+            stop() { if (this.t) { this.t.close(); this.t = null; } }
+        };
+
+        function metaWsUrl() {
+            const m = document.querySelector('meta[name="px-ws-url"]');
+            return m ? (m.getAttribute('content') || '').trim() : '';
+        }
+        function validWsUrl(u) { return /^wss?:\/\/[^\s]+$/i.test(u); }
+
+        function connect(joinMsg, url, resumeToken) {
+            Net.stop();
+            ui = 'CONNECTING';
+            S.mode = url ? 'online' : 'local';
+            showLobbyError('');
+            $('joinGameBtn').disabled = true;
+            const onStatus = (st, n) => onNetStatus(st, n);
+            const t = url ? new WsTransport(url, onNet, onStatus) : new LocalTransport(onNet, onStatus);
+            Net.t = t;
+            t.connect(joinMsg, resumeToken);
+        }
+
+        function onNetStatus(st, n) {
+            const banner = $('netBanner');
+            if (st === 'open') { banner.style.display = 'none'; }
+            else if (st === 'reconnecting') { banner.style.display = 'block'; banner.textContent = `BAĞLANTI KOPTU — yeniden bağlanılıyor (${n}/12)…`; }
+            else if (st === 'failed') { backToForm('Sunucuya bağlanılamadı. Adresi ve sunucunun çalıştığını kontrol et.'); }
+            else if (st === 'closed') { banner.style.display = 'none'; backToForm('Sunucu bağlantısı kapandı.'); }
+        }
+
+        /* ---------------------------------------------------- gelen mesajlar */
+        let lastSyncReq = 0;
+        function onNet(m) {
+            if (!m || typeof m.t !== 'string') return;
+            if (ui === 'FORM' && m.t !== 'error') return; // oyundan çıkıldıysa eski mesajları yok say
+            switch (m.t) {
+                case 'welcome': return onWelcome(m);
+                case 'analysis': return showRankings(m);
+                case 'flags': return onFlags(m);
+                case 'snap': return onSnap(m);
+                case 'tick': return onTick(m);
+                case 'cells': return applyCells(m.c);
+                case 'capq': for (const i of m.c) S.pending.set(i, m.pid); return;
+                case 'capcancel': for (const i of m.c) { S.pending.delete(i); if (S.activeCaptures.get(m.pid) === i) S.activeCaptures.delete(m.pid); } return;
+                case 'capstart': S.activeCaptures.set(m.pid, m.idx); if (m.pid === S.me) S.capBar = { start: performance.now(), ms: m.ms }; return;
+                case 'you': return onYou(m);
+                case 'capital_prompt': toast('🏛 Yeni başkent seç! Kendi pikselinize tıkla (' + m.secs + ' sn).', 'ok', 6000); return;
+                case 'diplo': return onDiplo(m);
+                case 'news': return addNews(m.text, m.kind, m.who);
+                case 'notice': return toast(m.text, m.kind);
+                case 'reject': return toastOnce('rej_' + m.code, m.text, 'bad', 1500);
+                case 'chat': return onChat(m);
+                case 'dm': return onDm(m);
+                case 'over': return onOver(m);
+                case 'room_closed': return backToForm('Oda kapandı. Yeniden katılabilirsin.');
+                case 'error': return onNetError(m);
+                default: return;
+            }
+        }
+
+        function onWelcome(m) {
+            window.PXCore=originalRules.forMap(m.cfg?.MAP,m.cfg?.seed);
+            LAND_MASK=PXCore.LAND_MASK;
+            prepareSea(m.cfg?.MAP);
+            if (m.cfg && (m.cfg.mapHash !== PXCore.MAP_HASH || m.cfg.proto !== PXCore.PROTOCOL)) {
+                Net.stop();
+                return backToForm('İstemci/sunucu sürümleri uyumsuz. Sayfayı yenile (Ctrl+F5).');
+            }
+            S.me = m.you; S.cfg = m.cfg; S.roomName = m.roomName || '';
+            S.min = m.cfg.MIN_PLAYERS; S.max = m.cfg.MAX_PLAYERS;
+            S.flags = new Map(); flagCache.clear();
+        }
+        function onFlags(m) {
+            for (const k of Object.keys(m.f || {})) { S.flags.set(Number(k), m.f[k]); flagCache.delete(Number(k)); }
+            if (ui === 'WAITING') renderWaiting();
+            if (ui === 'GAME') { refreshDiplomacyList(); renderDiploActions(); }
+        }
+
+        function onNetError(m) {
+            if (m.code === 'resume_failed') { return backToForm(''); }
+            backToForm(m.text || 'Hata: ' + m.code);
+        }
+
+        function onYou(m) {
+            if(m.needCap && m.capDue>0 && !S.you.needCap) {
+                clearGroup();setArmyMode(false);exitGiftMode(true);
+                selectedArmyId=null;S.capCand=-1;S.relocating=false;
+                $('armyContext').hidden=true;
+            }
+            updateArmyVisualTargets(visibleArmies(m));
+            S.you = Object.assign({}, m, { giftCd: m.giftCd || 0 });
+            if (!m.queue) S.capBar = null;
+            if (ui === 'GAME' && m.capital >= 0 && !centeredOnCapital) centerOnCell(m.capital);
+            syncCapSelect();
+            updateHud();
+        }
+
+        function onSnap(m) {
+            S.phase = m.phase; S.timer = m.timer; S.round = m.round; S.countdown = m.countdown; S.wait = m.wait || 0;
+            syncNaval(m);
+            S.min = m.min || S.min; S.max = m.max || S.max; S.match = m.match || '';
+            S.players = new Map(m.players.map(p => [p.id, p]));
+            S.n = m.players.length;
+            if (m.you) { updateArmyVisualTargets(visibleArmies(m.you)); S.you = Object.assign({}, m.you, { giftCd: m.you.giftCd || 0 }); }
+            if (m.diplo) { S.wars = m.diplo.wars; S.allies = m.diplo.allies; S.props = m.diplo.props; S.locks = m.diplo.locks || []; }
+            if(m.diplo)syncCouncil(m.diplo);
+            colorCache.clear();
+            if (m.grid) {
+                try { S.grid = PXCore.rleDecode(m.grid, N); } catch (e) { Net.send({ t: 'sync' }); return; }
+                S.pending = new Map(m.pending || []);
+                S.seaExpiries = new Map(m.seaExpiries || []);
+                S.activeCaptures = new Map((m.activeCaptures || []).map(row => [row[0], row[1]]));
+                S.capBar = null;
+                rebuildMap();
+            }
+            if (m.phase === 'LOBBY') { if (ui !== 'WAITING') showWaiting(); renderWaiting(); }
+            else { if (ui !== 'GAME') enterGame(); }
+            if (ui === 'GAME') {
+                if (m.you && m.you.capital >= 0 && !centeredOnCapital) centerOnCell(m.you.capital);
+                syncCapSelect(); refreshDiplomacyList(); renderDiploActions(); updateHud(); updateBadges();
+            }
+            if (m.phase === 'ENDED' && m.rank) onOver({ winners: m.winners, reason: '', rank: m.rank, match: m.match });
+        }
+
+        function onTick(m) {
+            S.phase = m.phase; S.timer = m.timer; S.round = m.round; S.countdown = m.countdown; S.n = m.n; S.wait = m.wait || 0;
+            syncNaval(m);
+            for (const row of m.ps) {
+                const p = S.players.get(row[0]);
+                if (p) {
+                    const oldCap = p.cap;
+                    p.px = row[1]; p.alive = !!row[2]; p.conn = !!row[3]; p.cap = row[4];p.capHp=row[5];
+                    if (oldCap !== p.cap && S.grid) { if (oldCap >= 0) paintPx(oldCap); if (p.cap >= 0) paintPx(p.cap); mapDirty = true; }
+                }
+            }
+            // durum senkronu doğrulaması: sunucu ızgara özeti ile yerel ızgara özeti eşleşmeli
+            if (m.h !== undefined && S.grid && PXCore.gridHash(S.grid) !== m.h && Date.now() - lastSyncReq > 8000) {
+                lastSyncReq = Date.now(); Net.send({ t: 'sync' });
+            }
+            if (ui === 'WAITING') renderWaiting();
+            if (ui === 'GAME') { updateHud(); if (active1v1Partner) renderDiploActions(); }
+        }
+
+        function onDiplo(m) {
+            S.wars = m.wars; S.allies = m.allies; S.props = m.props; S.locks = m.locks || [];
+            const prev=S.blue;
+            syncCouncil(m);
+            if(S.grid&&(!prev||prev.size!==S.blue.size||[...prev].some(id=>!S.blue.has(id))))rebuildMap();
+            frontDirty = true;
+            if (ui === 'GAME') { refreshDiplomacyList(); renderDiploActions(); updateHud(); updateBadges(); }
+        }
+
+        /* ---------------------------------------------------------- ilişkiler */
+        function warOf(a, b) { for (const w of S.wars) if ((w[0] === a && w[1] === b) || (w[0] === b && w[1] === a)) return w; return null; }
+        function isAlly(a, b) { for (const k of S.allies) if ((k[0] === a && k[1] === b) || (k[0] === b && k[1] === a)) return true; return false; }
+        function lockBetween(a, b) { for (const l of S.locks) if (((l[0] === a && l[1] === b) || (l[0] === b && l[1] === a)) && l[3] > S.round) return l; return null; }
+        function relation(a, b) {
+            if (isAlly(a, b)) return 'ally';
+            const w = warOf(a, b);
+            if (w) return w[3] ? 'war' : 'pending';
+            return 'peace';
+        }
+        const myQueued = () => { const s = new Set(); for (const [i, pid] of S.pending) if (pid === S.me) s.add(i); return s; };
+        const clientView = {
+            get grid() { return S.grid; },
+            activeWar: (a, b) => { const w = warOf(a, b); return !!(w && w[3]); },
+            pendingWar: (a, b) => { const w = warOf(a, b); return !!(w && !w[3]); },
+            isAlly: (a, b) => isAlly(a, b),
+            extraOwned: (i) => S.pending.get(i) === S.me,
+            get protectedNow() { return S.phase === 'PLAYING' && S.round <= protRounds(); },
+            get navalOpen() { return navalOpenNow(); }
+        };
+        function navalOpenNow() { return S.phase === 'PLAYING' && Date.now() >= S.navalAt; }
+        function syncNaval(m) {   // sunucudan gelen kalan kilit süresi (ms); eski sunucuda alan yoksa açık say
+            S.navalAt = (m.nv === undefined) ? 0 : (m.nv < 0 ? Infinity : Date.now() + m.nv);
+            if (S.phase !== 'PLAYING') S.navToast = false;
+            else if (!S.navToast && navalOpenNow() && m.nv !== undefined) { S.navToast = true; toast('⚓ Gemiye biniş ve kıyıya çıkış 10’ar saniye sürer. Savunulan kıyılara dikkat!','ok',4500); }
+        }
+        function protRounds() { return S.cfg?.WAR_PROTECTION_ROUNDS ?? 5; }
+
+        /* ================================================== GİRİŞ / LOBİ === */
+        function initJoinForm() {
+            $('nameInput').value = store('local', 'px_country') || '';
+            $('serverInput').value = metaWsUrl() || store('local', 'px_server') || '';
+            const f = myFlagB64();
+            const cv = f ? flagCanvasFromB64(f) : defaultFlagCanvas('local');
+            $('joinFlagPreview').src = cv.toDataURL('image/png');
+            $('nameInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') joinFromForm(); });
+        }
+        function showLobbyError(t) { $('lobbyError').textContent = t || ''; }
+
+        function joinFromForm(auto) {
+            if (ui !== 'FORM') return;
+            let name = $('nameInput').value.trim();
+            if (!name) name = store('local', 'px_country') || '';
+            if (!name) return showLobbyError('Ülke adını yaz (ana menüden de girebilirsin).');
+            let url = $('serverInput').value.trim();
+            if (auto) { const j = store('session', 'px_join'); try { const o = JSON.parse(j || '{}'); if (typeof o.url === 'string') url = o.url; if (typeof o.room === 'string') joinRoomId = o.room; if (['lobby','duel','classic','islands','teams'].includes(o.mode)) joinMode = o.mode; } catch (e) { /* */ } }
+            if (url && !validWsUrl(url)) return showLobbyError('Sunucu adresi ws:// veya wss:// ile başlamalı.');
+            if (url && location.protocol === 'https:' && /^ws:\/\//i.test(url)) return showLobbyError('https sayfasından yalnızca wss:// kullanılabilir.');
+            store('local', 'px_country', name); store('local', 'px_server', url);
+            if (url) store('session', 'px_url', url);
+            const msg = { t: 'join', name: name };
+            const fl = myFlagB64(); if (fl) msg.flag = fl;
+            if (joinRoomId) msg.room = joinRoomId;
+            if (joinMode) msg.mode = joinMode;
+            joinRoomId = ''; joinMode = '';
+            connect(msg, url, null);
+        }
+
+        function showWaiting() {
+            ui = 'WAITING';
+            $('lobbyOverlay').style.display = 'flex';
+            $('joinPanel').style.display = 'none';
+            $('waitPanel').style.display = 'block';
+            $('overOverlay').style.display = 'none';
+            buildWheel();
+        }
+
+        function buildWheel() {
+            const box = $('wheelBox');
+            if (box.getAttribute('data-built')) { updateWheel(); return; }
+            box.setAttribute('data-built', '1');
+            PALETTE.slice().sort((a,b)=>a.hue-b.hue||a.ring-b.ring).forEach((c) => {
+                const b = document.createElement('button');
+                b.className = 'sw'; b.setAttribute('data-hex', c.hex);
+                b.style.background = safeColor(c.hex); b.title = c.hex.toUpperCase();
+                b.onclick = () => pickColor(c.hex);
+                box.appendChild(b);
+            });
+            updateWheel();
+        }
+        function updateWheel() {
+            const taken = new Map();
+            for (const p of S.players.values()) if (p.color) taken.set(p.color, p.id);
+            let mine = null;
+            document.querySelectorAll('#wheelBox .sw').forEach((b) => {
+                const hex = b.getAttribute('data-hex'), owner = taken.get(hex);
+                b.classList.toggle('taken', owner !== undefined && owner !== S.me);
+                b.classList.toggle('mine', owner === S.me);
+                b.disabled=owner!==undefined&&owner!==S.me;
+                b.setAttribute('aria-pressed',String(owner===S.me));
+                b.setAttribute('aria-label',hex+(b.disabled?' · alınmış':''));
+                if (owner === S.me) mine = hex;
+            });
+            $('freeColors').textContent=`${PALETTE.length-taken.size} BOŞ`;
+            $('wheelHint').style.setProperty('--picked',mine||'#64748b');
+            $('wheelHint').textContent = mine ? `Seçimin: ${mine.toUpperCase()} · ✕ alınmış renk` : 'Seçmezsen otomatik atanır. ✕ alınmış renk';
+        }
+        function pickColor(hex) {
+            for (const p of S.players.values()) if (p.color === hex && p.id !== S.me) return toastOnce('ct', 'Bu renk başka bir oyuncu tarafından seçildi.', 'bad', 1200);
+            Net.send({ t: 'color', color: hex });
+        }
+
+        function renderWaiting() {
+            $('waitTitle').textContent = S.roomName ? S.roomName.toUpperCase() : 'LOBİ';
+            $('waitMode').textContent = (S.mode === 'online' ? 'ÇEVRİMİÇİ' : 'ÇEVRİMDIŞI') + ' — ' + S.n + '/' + S.max + ' oyuncu';
+            if (S.countdown !== null) {
+                $('waitBig').textContent = S.countdown + 's';
+                $('waitHint').textContent = 'SAVAŞ BAŞLIYOR! Renginizi seçin.';
+            } else {
+                $('waitBig').textContent = S.n + '/' + S.min;
+                const cdSec = (S.cfg && S.cfg.LOBBY_COUNTDOWN) || 20, noBots = !!(S.cfg && S.cfg.LOBBY_WAIT_SECONDS >= 1e6);
+                if (noBots) $('waitHint').textContent = S.max===2 ? `Rakip bekleniyor · ${cdSec} sn geri sayım · 15 tur hazırlık · Barış yok · 100. tur sonunda en çok toprak kazanır.` : S.min+' oyuncuya ulaşınca '+cdSec+' sn geri sayım başlar. Bu odada bot yoktur.';
+                else $('waitHint').textContent = S.min + ' oyuncuya ulaşınca ' + cdSec + ' sn geri sayım başlar. ' + S.wait + ' sn içinde ulaşılamazsa kalan yerler botlarla doldurulup oyun hemen başlar.';
+            }
+            $('rosterLabel').textContent = 'OYUNCULAR (' + S.n + '/' + S.max + ')';
+            const r = $('roster'); r.innerHTML = '';
+            Array.from(S.players.values()).forEach(p => {   // yalnızca bayrak + isim (renk yok)
+                const d = document.createElement('div');
+                d.className = 'roster-item' + (p.id === S.me ? ' me' : '');
+                d.innerHTML = `${flagImg(p.id)}<span>${escapeHtml(p.name)}${p.bot ? ' 🤖' : ''}</span>`;
+                r.appendChild(d);
+            });
+            updateWheel();
+        }
+
+        function backToForm(msg) {
+            clearGroup(); selectedArmyId=null; setArmyMode(false);
+            armyVisuals.clear(); helmetSheets.clear();
+            Net.stop();
+            store('session', 'px_token', null);
+            ui = 'FORM';
+            $('armyBottom').style.display = 'none'; $('armyContext').hidden = true;
+            $('leaveMatch').style.display='none';
+            S.me = 0; S.grid = null; S.players = new Map(); S.wars = []; S.allies = []; S.props = []; S.locks = []; S.pending = new Map(); S.seaExpiries = new Map(); S.activeCaptures = new Map();
+            S.phase = 'LOBBY'; S.gift = null; S.capCand = -1; S.capBar = null;
+            centeredOnCapital = false;
+            exitGiftMode(true);
+            closeAllWindows();
+            $('capitalPrompt').style.display = 'none'; $('captureBarWrap').style.display = 'none'; $('relocBtn').style.display = 'none'; S.relocating = false;
+            $('overOverlay').style.display = 'none';
+            $('lobbyOverlay').style.display = 'flex';
+            $('joinPanel').style.display = 'block';
+            $('waitPanel').style.display = 'none';
+            $('wheelBox').removeAttribute('data-built'); $('wheelBox').innerHTML = '';
+            $('netBanner').style.display = 'none';
+            $('newspaperChatMessages').innerHTML = '';
+            $('joinGameBtn').disabled = false;
+            private1v1Logs = {}; unreadMessages = {};
+            showLobbyError(msg || '');
+        }
+        function leaveToMenu() { Net.stop(); store('session', 'px_token', null); location.href = 'index.html'; }
+
+        function enterGame() {
+            ui = 'GAME';
+            $('leaveMatch').style.display='block';
+            $('armyBottom').style.display = 'block';
+            $('lobbyOverlay').style.display = 'none';
+            $('overOverlay').style.display = 'none';
+            centeredOnCapital = false;
+            scale = isMobileLayout() ? Math.max(0.35, Math.min(1.2, window.innerWidth / (COLS * gridSize) * 1.8)) : 1.2;
+            offsetX = (window.innerWidth - COLS * gridSize * scale) / 2;
+            offsetY = isMobileLayout() ? 70 : 60;
+            if (isMobileLayout() && !$('leftNewspaperChat').classList.contains('collapsed')) toggleNews();   // küçük ekranda haber paneli kapalı başlar
+            clampCamera();
+            frontDirty = true; borderDirty = true;
+        }
+
+        /* ===================================================== HARİTA ======= */
+        // The image is terrain artwork, not the authoritative ownership data.
+        const terrainImage = new Image();
+        terrainImage.src = 'assets/terrain.png';
+        let selectedArmyId = null;
+        let selectionBox=null,occupyId=null,outline=null,skipContext=0;
+        function traceArea(path) {
+            ctx.beginPath();
+            for(const i of path)ctx.lineTo(i%COLS+.5,Math.floor(i/COLS)+.5);
+            ctx.closePath();ctx.stroke();
+        }
+        function addPoint(e) {
+            const i=cellFromEvent(e);
+            if(i>=0&&outline.at(-1)!==i)outline.push(i);
+            if(outline.length>512)outline=outline.filter((_,j)=>j%2===0);
+        }
+        window.beginOccupation=function() {
+            clearGroup();occupyId=selectedArmyId;
+            $('armyContext').hidden=true;
+            $('armyHint').textContent='İŞGAL · Sağ tuşu basılı tutup çevreyi çiz, bitince bırak · Esc: İptal';
+        };
+        const selectedGroup=new Set();
+        function clearGroup() {
+            selectionBox=null; selectedGroup.clear();occupyId=null;outline=null;flightOrder=null;
+            $('armyHint').textContent='';
+        }
+        function boxPoint(e) {
+            const r=canvas.getBoundingClientRect();
+            return {x:e.clientX-r.left,y:e.clientY-r.top};
+        }
+        function finishBox(e) {
+            const a=selectionBox,b=boxPoint(e);
+            selectionBox=null;
+            for (const unit of S.you.armies||[]) {
+                if (unit.fighting) continue;
+                const pos=armyVisuals.get(unit.id);
+                const x=offsetX+((pos?.x ?? unit.idx%COLS)+.5)*scale;
+                const y=offsetY+((pos?.y ?? Math.floor(unit.idx/COLS))+.5)*scale;
+                if (x>=Math.min(a.x,b.x) && x<=Math.max(a.x,b.x) &&
+                    y>=Math.min(a.y,b.y) && y<=Math.max(a.y,b.y)) selectedGroup.add(unit.id);
+            }
+            if (selectedGroup.size) $('armyHint').textContent=`${selectedGroup.size} ORDU · Sol tık: Hareket · Sağ tık: Birleştir · Esc: İptal`;
+            else toastOnce('emptybox','Kutuda hareket edebilen ordun yok.','warn');
+        }
+        const armyVisuals = new Map();
+        const infantry = new Image();
+        infantry.src='assets/infantry.png';
+        const landingShip=new Image();
+        landingShip.src='assets/landing.png';
+        const panzer=new Image();
+        panzer.src='assets/panzer2.png?v=layers3';
+        const helmetSheets=new Map();
+        function gunnerUniform(owner) {
+            const hex=safeColor(pl(owner)?.color),key='gunner:'+hex;
+            if(helmetSheets.has(key)) return helmetSheets.get(key);
+            const sheet=document.createElement('canvas');
+            sheet.width=gunnerArt.naturalWidth;sheet.height=gunnerArt.naturalHeight;
+            const g=sheet.getContext('2d');
+            g.drawImage(gunnerArt,0,0);
+            const rgb=hex.slice(1).match(/../g).map(c=>parseInt(c,16));
+            for(let row=0;row<5;row++) {
+                const y=row*96+35,band=g.getImageData(0,y,sheet.width,15),data=band.data;
+                for(let i=0;i<data.length;i+=4) {
+                    const white=Math.min(data[i],data[i+1],data[i+2]);
+                    if(white<122||data[i+3]<80||Math.max(data[i],data[i+1],data[i+2])-white>38) continue;
+                    for(let c=0;c<3;c++) data[i+c]=rgb[c]*white/245;
+                }
+                g.putImageData(band,0,y);
+            }
+            helmetSheets.set(key,sheet);return sheet;
+        }
+        function uniform(owner) {
+            const hex=pl(owner)?.color;
+            if (!hex || !infantry.naturalWidth) return infantry;
+            if (helmetSheets.has(hex)) return helmetSheets.get(hex);
+            const sheet=document.createElement('canvas');
+            sheet.width=infantry.naturalWidth; sheet.height=infantry.naturalHeight;
+            const g=sheet.getContext('2d');
+            g.drawImage(infantry,0,0);
+            const rgb=safeColor(hex).slice(1).match(/../g).map(s=>parseInt(s,16));
+            // Only tint the helmet band of each 64px frame. Preserve ink and highlights.
+            for (let row=0;row<5;row++) {
+                const top=row*64+2;
+                const band=g.getImageData(0,top,sheet.width,13), pixels=band.data;
+                for (let i=0;i<pixels.length;i+=4) {
+                    const light=(pixels[i]+pixels[i+1]+pixels[i+2])/3;
+                    if (pixels[i+3]<80 || light<24) continue;
+                    for(let ch=0;ch<3;ch++)
+                        pixels[i+ch]=rgb[ch]*Math.min(1,light/88)+Math.max(0,light-88)*.8;
+                }
+                g.putImageData(band,0,top);
+            }
+            helmetSheets.set(hex,sheet);
+            return sheet;
+        }
+        function visibleArmies(you) {
+            return [...(you.armies||[]),...(you.support||[]),...(you.enemies||[])];
+        }
+        function groupFronts(units) {
+            const groups=[], fronts=new Map();
+            for (const u of units) {
+                const front=u.army.fighting && u.army.front;
+                if (!front) { groups.push(u); continue; }
+                if (!fronts.has(front)) fronts.set(front,[]);
+                const sides=fronts.get(front);
+                let side=sides.find(s=>s.army.type===u.army.type && (s.owner===u.owner || isAlly(s.owner,u.owner)));
+                if (!side) {
+                    side={...u,members:[u],total:u.army.count};
+                    sides.push(side); groups.push(side);
+                } else {
+                    side.members.push(u);
+                    side.total+=u.army.count;
+                    side.x+=(u.x-side.x)/side.members.length;
+                    side.y+=(u.y-side.y)/side.members.length;
+                }
+            }
+            // Keep friendly armor visible beside infantry sharing the same front.
+            for (const sides of fronts.values()) for (const tank of sides) {
+                if(!PXCore.isTank(tank.army)) continue;
+                for(const foot of sides) {
+                    if(PXCore.isTank(foot.army) || (tank.owner!==foot.owner && !isAlly(tank.owner,foot.owner))) continue;
+                    if(Math.abs(tank.x-foot.x)<50 && Math.abs(tank.y-foot.y)<64) {
+                        const center=(tank.y+foot.y)/2;
+                        tank.y=center+32;foot.y=center-32;
+                    }
+                }
+            }
+            return groups;
+        }
+        function battleCells(sides,sea=false) {
+            const cells=new Set(),points=sides.flatMap(s=>s.members||[s]).map(m=>m.army.idx);
+            function dab(cx,cy,r) {
+                for(let dy=-4;dy<=4;dy++) for(let dx=-4;dx<=4;dx++) {
+                    const x=cx+dx,i=(cy+dy)*COLS+x;
+                    if(x<0 || x>=COLS || i<0 || i>=N || !!LAND_MASK[i]===sea) continue;
+                    const noise=((Math.imul(i,1597334677)>>>16)%101)/100;
+                    if(dx*dx+dy*dy<=(r+noise*(sea?1.8:1))**2) cells.add(i);
+                }
+            }
+            for(const [k,i] of points.entries()) {
+                const x=i%COLS,y=Math.floor(i/COLS);
+                dab(x,y,2.8);
+                for(let j=0;j<k;j++) {
+                    const dx=points[j]%COLS-x,dy=Math.floor(points[j]/COLS)-y;
+                    const n=Math.max(Math.abs(dx),Math.abs(dy));
+                    if(n>(sea?7:6)) continue;
+                    for(let t=1;t<n;t++) dab(Math.round(x+dx*t/n),Math.round(y+dy*t/n),1.65);
+                }
+            }
+            return cells;
+        }
+        function drawTank(u,ts) {
+            const {pos,army,enemy,x,y}=u;
+            const heavy=army.type==='heavy',weapon=PXCore.specOf(army);
+            const part=(n,x,y)=>{
+                if(army.type==='medium') return ctx.drawImage(panzer,n%4*360,Math.floor(n/4)*360,360,360,x-34,y-34,68,68);
+                const size=n<4?(heavy?82:n<2?72:57):n<6?(heavy?68:36):heavy?34:18;
+                ctx.save();ctx.translate(x,y);
+                if(n>=4&&n%2===0) ctx.scale(-1,1);
+                spriteTile(arsenalArt,n<4?n+(heavy?4:0):(n<6?8:10)+Number(heavy),-size/2,-size/2,size);
+                ctx.restore();
+            };
+            const dx=enemy?enemy.x+(enemy.shift||0)-x-(u.shift||0):0;
+            const dir=enemy?(dx<0?2:3):(pos.dir??3);
+            if(dir<2) part(1-dir,0,0);
+            else {
+                const sign=dir===2?-1:1;
+                const phase=((army.burstTime||0)+Math.max(0,ts-(pos.synced??ts)))%weapon.cycle;
+                const shot=!enemy?150:weapon.burst?(phase<weapon.burst?phase%150:150):Math.min(150,phase);
+                const kick=5*(1-shot/150)**3;
+                part(dir,0,0);
+                ctx.save();
+                const light=army.type==='light',mount=light?8:heavy?10:13,height=heavy?10:7;
+                ctx.translate(sign*mount,-height);
+                if(enemy) ctx.rotate(Math.atan2(enemy.y-y+height*1.2,dx-sign*mount*1.2)-(sign<0?Math.PI:0));
+                part(dir+2,sign*((heavy?20:light?7:12)-kick),0);
+                if(shot<(weapon.burst?70:145)) part(dir+4,sign*((heavy?53:light?20:36)-kick),0);
+                ctx.restore();
+            }
+            ctx.fillStyle=safeColor(pl(u.owner)?.color);ctx.fillRect(-4,1,8,3);
+        }
+        function shownCount(pos,ts) {
+            return pos.count+Math.round((pos.previous-pos.count)*Math.min(1,Math.max(0,1-(ts-pos.lossAt)/pos.lossDuration)));
+        }
+        function drawInfantry(units,ts) {
+            ctx.save();
+            ctx.scale(1/armyArtPixelsPerCell,1/armyArtPixelsPerCell);
+            units=groupFronts(units);
+            const fighting=units.filter(u=>u.army.fighting&&!u.army.seaTarget);
+            const sea=units.filter(u=>u.army.seaTarget);
+            if(sea.length) {
+                const cells=battleCells(sea,true),s=armyArtPixelsPerCell;
+                ctx.save();ctx.beginPath();
+                for(const i of cells) ctx.rect(i%COLS*s,Math.floor(i/COLS)*s,s,s);
+                ctx.fillStyle='rgba(189,29,37,.08)';ctx.fill();ctx.clip();
+                ctx.strokeStyle='rgba(255,55,53,.38)';ctx.lineWidth=3;ctx.beginPath();
+                for(const i of cells) {
+                    const x=i%COLS*s,y=Math.floor(i/COLS)*s;
+                    for(let k=0;k<2;k++) {
+                        const d=(ts/85)%s+k*s;
+                        ctx.moveTo(x+Math.max(0,d-s),y+Math.min(s,d));
+                        ctx.lineTo(x+Math.min(s,d),y+Math.max(0,d-s));
+                    }
+                }
+                ctx.stroke();ctx.restore();
+                for(const u of sea) {
+                    const v=sea.find(s=>s.army.id===u.army.seaTarget);
+                    if(!v || !u.army.naval || !v.army.naval) continue;
+                    const dx=v.x-u.x,side=Math.sign(dx)||(u.army.id<v.army.id?1:-1);
+                    u.shift=-side*Math.max(0,76-Math.abs(dx)/2);
+                    u.seaDir=side===1?3:2;
+                }
+            }
+            const marked=new Set();
+            for (const u of fighting) {
+                let best=Infinity;
+                for (const v of fighting) {
+                    if (u===v || u.army.front!==v.army.front || u.owner===v.owner || isAlly(u.owner,v.owner)) continue;
+                    if (!clientView.activeWar(u.owner,v.owner)) continue;
+                    const d=Math.hypot(u.x-v.x,u.y-v.y);
+                    if (d<best) { best=d; u.enemy=v; }
+                }
+                if (!u.enemy) continue;
+                const dx=u.enemy.x-u.x;
+                const sign=Math.sign(dx)|| (u.army.id<u.enemy.army.id?1:-1);
+                u.shift=-sign*Math.max(0,(u.army.type||u.enemy.army.type?58:30)-Math.abs(dx)/2);
+                if (!marked.has(u.army.front)) {
+                    marked.add(u.army.front);
+                    const cells=battleCells(fighting.filter(s=>s.army.front===u.army.front)),cell=armyArtPixelsPerCell;
+                    ctx.save();ctx.beginPath();
+                    for(const i of cells) ctx.rect(i%COLS*cell,Math.floor(i/COLS)*cell,cell,cell);
+                    ctx.clip();ctx.fillStyle='rgba(170,12,18,.18)';ctx.fill();
+                    ctx.beginPath();
+                    for(const i of cells) {
+                        const x=i%COLS*cell,y=Math.floor(i/COLS)*cell;
+                        for(let k=-1;k<4;k++){
+                            const d=k*cell/2+(ts/65)%(cell/2);
+                            if(d<0 || d>2*cell) continue;
+                            ctx.moveTo(x+Math.max(0,d-cell),y+Math.min(cell,d));
+                            ctx.lineTo(x+Math.min(cell,d),y+Math.max(0,d-cell));
+                        }
+                    }
+                    ctx.strokeStyle='#ff3131bc';ctx.lineWidth=3;ctx.stroke();ctx.restore();
+                }
+            }
+            for(const u of units) {
+                const {army,pos,x,y,enemy}=u;
+                const members=u.members||[u];
+                for (const m of members) {
+                    m.pos.shift=x+(u.shift||0)-m.x;
+                    m.pos.shiftY=y-m.y;
+                }
+                const selected=members.some(m=>m.army.id===selectedArmyId||selectedGroup.has(m.army.id));
+                const color=selected?'#976313':u.owner===S.me||isAlly(S.me,u.owner)?'#214a32':
+                    clientView.activeWar(S.me,u.owner)?'#9a2028':'#555e65';
+                const sheet=uniform(u.owner);
+                const unitScale=LAND_MASK[army.idx] ? 1.32 : 1.1;
+                ctx.save();
+                ctx.translate(x+(u.shift||0),y);
+                ctx.scale(1.2,1.2);
+                if (LAND_MASK[army.idx]) {
+                    ctx.fillStyle=selected?'#ffdc55':'rgba(0,0,0,.36)';
+                    ctx.beginPath();ctx.ellipse(0,14*unitScale,10*unitScale,3*unitScale,0,0,Math.PI*2);ctx.fill();
+                }
+                const dx=pos.toX-pos.fromX,dy=pos.toY-pos.fromY;
+                const moving=u.progress<1 && (dx||dy);
+                if (moving) pos.dir=dx?(dx<0?2:3):(dy<0?1:0);
+                function frame(col,row) {
+                    if (infantry.naturalWidth) ctx.drawImage(sheet,col*64,row*64,64,64,-16*unitScale,-16*unitScale,32*unitScale,32*unitScale);
+                }
+                if(army.naval) {
+                    drawWarship(u,ts);
+                } else if(army.artillery) {
+                    drawArtillery(u,ts);
+                } else if (PXCore.isTank(army) && panzer.naturalWidth) {
+                    drawTank(u,ts);
+                } else if (!LAND_MASK[army.idx] && landingShip.naturalWidth) {
+                    const next=army.crossing?.next;
+                    const dir=next==null ? pos.dir??3 :
+                        next%COLS!==army.idx%COLS ? (next%COLS<army.idx%COLS?2:3) : (next<army.idx?1:0);
+                    const col=dir<2?1-dir:dir;
+                    const size=(dir<2?54:68)*unitScale;
+                    ctx.translate(0,Math.sin(ts/450+x*.01)*.8*unitScale);
+                    ctx.drawImage(landingShip,col*128,0,128,128,-size/2,-size/2,size,size);
+                    ctx.fillStyle=safeColor(pl(u.owner)?.color);
+                    ctx.fillRect(-4*unitScale,-4*unitScale,8*unitScale,3*unitScale);
+                } else if(army.type==='gunner'&&gunnerArt.naturalWidth) {
+                    const dir=enemy?(enemy.x+(enemy.shift||0)<x+(u.shift||0)?2:3):pos.dir??3;
+                    const phase=((army.burstTime||0)+Math.max(0,ts-(pos.synced??ts)))%2500;
+                    const firing=enemy&&phase<1500&&phase%125<65;
+                    const walk=moving&&!enemy;
+                    const row=walk?[3,2,1,0][dir]:4;
+                    const col=walk?Math.floor(ts/115)%6:[5,3,0,0][dir];
+                    if(!walk&&dir===2) ctx.scale(-1,1);
+                    ctx.drawImage(gunnerUniform(u.owner),col*96,row*96,96,96,-26-(firing?1:0),-26,52,52);
+                    if(firing) spriteTile(arsenalArt,10,9,-9,14);
+                } else if (enemy) {
+                    const delta=enemy.x+(enemy.shift||0)-x-(u.shift||0);
+                    const side=delta<0?-1:1;
+                    pos.dir=side===1?3:2;
+                    const angle=Math.atan2(enemy.y-y,Math.abs(delta));
+                    if (pos.engagedAt==null) pos.engagedAt=ts;
+                    const phase=(ts-pos.engagedAt+1750)%2000;
+                    const kick=Math.max(0,1-phase/260)**2;
+                    ctx.scale(side,1);
+                    ctx.translate(-3*kick*unitScale,Math.sin(ts/220)*.45*unitScale);
+                    // Keep the feet planted and pivot the barrel at the supporting hand.
+                    if(infantry.naturalWidth) {
+                        ctx.drawImage(sheet,0,256,46,64,-16*unitScale,-16*unitScale,23*unitScale,32*unitScale);
+                        ctx.translate(6*unitScale,-6*unitScale);
+                        ctx.rotate(angle-.14*kick);
+                        ctx.drawImage(sheet,44,272,20,8,0,-2*unitScale,10*unitScale,4*unitScale);
+                        if (phase<115) {
+                            ctx.fillStyle='#ff921d';ctx.fillRect(10*unitScale,-2*unitScale,5*unitScale,4*unitScale);
+                            ctx.fillStyle='#fff7ae';ctx.fillRect(9*unitScale,-unitScale,8*unitScale,2*unitScale);
+                            ctx.fillRect(11*unitScale,-4*unitScale,2*unitScale,8*unitScale);
+                        }
+                    }
+                } else {
+                    pos.engagedAt=null;
+                    if (moving) {
+                        if(pos.dir===3) ctx.scale(-1,1);
+                        frame(Math.floor(Math.max(0,ts-pos.at)/110)%7,pos.dir>=2?3:pos.dir===1?1:2);
+                    } else frame(pos.dir||0,0);
+                }
+                ctx.restore();
+                u.color=color;
+            }
+            drawSalvos(units,ts);
+            ctx.font='bold 12px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+            const labels=[];
+            for(const u of units.sort((a,b)=>b.y-a.y)) {
+                const count=(u.members||[u]).reduce((n,m)=>n+(m.pos.count==null?m.army.count:shownCount(m.pos,ts)),0);
+                const text=(u.army.type?PXCore.specOf(u.army).unit+' ':'')+String(count)+(u.army.shelled?' ↓':'')+subStatus(u.army);
+                const w=Math.max(u.army.naval?64:22,Math.ceil(ctx.measureText(text).width)+8);
+                const x=u.x+(u.shift||0);
+                const crossing=u.army.crossing;
+                const tall=crossing||u.army.naval;
+                let y=u.y-(u.army.naval?((u.seaDir??u.pos.dir??3)<2?108:61):crossing?68:u.army.type?56:!LAND_MASK[u.army.idx]?58:43);
+                for(const other of labels)
+                    if(Math.abs(x-other.x)<((crossing?Math.max(44,w):w)+other.w)/2+2) y=Math.min(y,other.y-(tall?33:17));
+                labels.push({x,y,w:crossing?Math.max(44,w):w});
+                ctx.fillStyle=u.color;ctx.fillRect(x-w/2,y,w,15);
+                ctx.strokeStyle=u.color==='#976313'?'#ffe569':'#ffffffae';ctx.lineWidth=1;
+                ctx.strokeRect(x-w/2,y,w,15);
+                ctx.fillStyle=count>(u.total??u.army.count)?'#ffdf95':'#fff';ctx.fillText(text,x,y+8);
+                if(u.army.naval) drawReload(u,ts,x,y);
+                if(u.army.artillery&&reloadLeft(u,ts)>0) {
+                    ctx.fillStyle='#221e17';ctx.fillRect(x-w/2,y+15,w,5);
+                    ctx.fillStyle='#ffcb61';ctx.fillRect(x-w/2+1,y+16,(w-2)*(1-reloadLeft(u,ts)/u.army.artillery.reload),3);
+                }
+                if (crossing) {
+                    const remaining=Math.max(0,(u.pos.crossEnd??ts)-ts);
+                    const progress=Math.max(0,1-remaining/crossing.duration);
+                    ctx.fillStyle=crossing.underFire?'#d01f25':'#12212b';
+                    ctx.fillRect(x-22,y+16,44,8);
+                    ctx.fillStyle='#52ec76';ctx.fillRect(x-20,y+18,40*progress,4);
+                    if (crossing.underFire) {
+                        ctx.fillStyle='#ffce58';ctx.fillText('!',x+17,y+8);
+                    }
+                }
+            }
+            ctx.restore();
+        }
+        function updateArmyVisualTargets(armies) {
+            const now=performance.now(), live=new Set();
+            for (const army of armies) {
+                live.add(army.id);
+                const x=army.idx%COLS,y=Math.floor(army.idx/COLS), old=armyVisuals.get(army.id);
+                if (!old) armyVisuals.set(army.id,{x,y,fromX:x,fromY:y,toX:x,toY:y,at:now});
+                else if (old.toX!==x || old.toY!==y) {
+                    old.fromX=old.x;old.fromY=old.y;old.toX=x;old.toY=y;old.at=now;
+                }
+                const pos=armyVisuals.get(army.id);
+                if(pos.count!==army.count) {
+                    const loss=pos.count>army.count && (army.fighting||army.shelled||army.crossing?.underFire||pos.inBattle);
+                    pos.previous=loss?shownCount(pos,now):army.count;
+                    pos.count=army.count;pos.lossAt=now;
+                    pos.lossDuration=Math.max(50,Math.min(900,now-(pos.synced??now)));
+                }
+                pos.inBattle=army.fighting;
+                pos.crossEnd=army.crossing?now+army.crossing.remainingMs:null;
+                armyVisuals.get(army.id).synced=now;
+            }
+            for (const id of armyVisuals.keys()) if (!live.has(id)) armyVisuals.delete(id);
+        }
+        let selectedBuildingId = null;
+        const mapCanvas = document.createElement('canvas');
+        mapCanvas.width = COLS; mapCanvas.height = ROWS;
+        const mapCtx = mapCanvas.getContext('2d');
+        const mapImg = mapCtx.createImageData(COLS, ROWS);
+        let mapDirty = true;
+        let frontDirty = true;
+        let borderDirty = true;
+        let borderPath = null;
+        let frontCells = [];
+        const colorCache = new Map();
+
+        function rgbOfOwner(id) {
+            let c = colorCache.get(id);
+            if (!c) {
+                const p = S.players.get(id);
+                const hex = p && p.color ? safeColor(p.color) : '#ffffff';
+                c = [parseInt(hex.substr(1, 2), 16), parseInt(hex.substr(3, 2), 16), parseInt(hex.substr(5, 2), 16)];
+                colorCache.set(id, c);
+            }
+            return c;
+        }
+        function darkRgbOfOwner(id) {   // başkent hücresi: oyuncu renginin %30 daha koyu tonu
+            const k = 'd' + id; let c = colorCache.get(k);
+            if (!c) { const b = rgbOfOwner(id); c = [Math.round(b[0] * 0.7), Math.round(b[1] * 0.7), Math.round(b[2] * 0.7)]; colorCache.set(k, c); }
+            return c;
+        }
+        function isCapitalCell(idx, owner) { const p = S.players.get(owner); return !!p && p.cap === idx; }
+        function paintPx(idx) {
+            const v = S.grid ? S.grid[idx] : (LAND_MASK[idx] ? -1 : 0);
+            let rgb;
+            if (LAND_MASK[idx]) {
+                rgb = S.blue?.has(v)?[37,120,255]:v > 0 ? (isCapitalCell(idx, v) ? darkRgbOfOwner(v) : rgbOfOwner(v)) : LAND_RGB;
+            } else if (v > 0) {
+                const o = rgbOfOwner(v); // deniz köprüsü: %50 şeffaf oyuncu rengi
+                rgb = [SEA_RGB[0] * 0.5 + o[0] * 0.5, SEA_RGB[1] * 0.5 + o[1] * 0.5, SEA_RGB[2] * 0.5 + o[2] * 0.5];
+            } else rgb = SEA_RGB;
+            const o4 = idx * 4;
+            mapImg.data[o4] = rgb[0]; mapImg.data[o4 + 1] = rgb[1]; mapImg.data[o4 + 2] = rgb[2]; mapImg.data[o4 + 3] = v > 0 ? 145 : 0;
+        }
+        function rebuildMap() { for (let i = 0; i < N; i++) paintPx(i); mapDirty = true; frontDirty = true; borderDirty = true; }
+        function applyCells(list) {
+            if (!S.grid || !Array.isArray(list)) return;
+            for (const c of list) {
+                const idx = c[0];
+                if (idx >= 0 && idx < N) {
+                    S.grid[idx] = c[1]; S.pending.delete(idx);
+                    for (const [pid, activeIdx] of S.activeCaptures) if (activeIdx === idx) S.activeCaptures.delete(pid);
+                    if (c[1] === 0 || LAND_MASK[idx]) S.seaExpiries.delete(idx);
+                    paintPx(idx);
+                }
+            }
+            mapDirty = true; frontDirty = true; borderDirty = true;
+        }
+        // ülke sınırları: farklı sahipli komşu kara hücreleri arasına ince koyu çizgi
+        function buildBorders() {
+            borderDirty = false;
+            const path = new Path2D();
+            const eff = (i) => (LAND_MASK[i] && S.grid[i] > 0) ? S.grid[i] : 0;
+            for (let r = 0; r < ROWS; r++) {
+                for (let c = 0; c < COLS; c++) {
+                    const i = r * COLS + c, a = eff(i);
+                    if (c + 1 < COLS) { const b = eff(i + 1); if (a !== b && (a || b)) { path.moveTo((c + 1) * gridSize, r * gridSize); path.lineTo((c + 1) * gridSize, (r + 1) * gridSize); } }
+                    else if (a) { path.moveTo((c + 1) * gridSize, r * gridSize); path.lineTo((c + 1) * gridSize, (r + 1) * gridSize); }
+                    if (r + 1 < ROWS) { const b = eff(i + COLS); if (a !== b && (a || b)) { path.moveTo(c * gridSize, (r + 1) * gridSize); path.lineTo((c + 1) * gridSize, (r + 1) * gridSize); } }
+                    if (a && c === 0) { path.moveTo(0, r * gridSize); path.lineTo(0, (r + 1) * gridSize); }
+                    if (a && r === 0) { path.moveTo(c * gridSize, 0); path.lineTo((c + 1) * gridSize, 0); }
+                }
+            }
+            borderPath = path;
+        }
+        function recomputeFront() {
+            frontDirty = false; frontCells = [];
+            if (ui !== 'GAME' || S.phase !== 'PLAYING' || !S.grid || !S.me) return;
+            const enemies = new Set();
+            for (const w of S.wars) if (w[3] && (w[0] === S.me || w[1] === S.me)) enemies.add(w[0] === S.me ? w[1] : w[0]);
+            if (!enemies.size) return;
+            for (let i = 0; i < N; i++) {
+                const o = S.grid[i];
+                if (o > 0 && enemies.has(o) && LAND_MASK[i] && PXCore.adjacentOwned(S.grid, i, S.me)) frontCells.push(i);
+            }
+        }
+
+        function clampCamera() {
+            const mapWidth = COLS * gridSize * scale;
+            const mapHeight = ROWS * gridSize * scale;
+            const marginX = window.innerWidth * 0.4;
+            const marginY = window.innerHeight * 0.4;
+            const minX = window.innerWidth - mapWidth - marginX;
+            const maxX = marginX;
+            const minY = window.innerHeight - mapHeight - marginY;
+            const maxY = marginY;
+            offsetX = Math.min(maxX, Math.max(minX, offsetX));
+            offsetY = Math.min(maxY, Math.max(minY, offsetY));
+        }
+        function centerOnCell(idx) {
+            const r = Math.floor(idx / COLS), c = idx % COLS;
+            offsetX = window.innerWidth / 2 - (c * gridSize) * scale;
+            offsetY = window.innerHeight / 2 - (r * gridSize) * scale;
+            clampCamera();
+            centeredOnCapital = true;
+        }
+
+        let hoverIdx = -1;
+        function cellXY(i) { return [(i % COLS) * gridSize, Math.floor(i / COLS) * gridSize]; }
+
+        // BAŞKENT BAYRAĞI: özel bayrak, başkentin tam üstünde direkte dalgalanır (oran 2:1 = 30x15)
+        function drawCapitalFlags(ts) {
+            ctx.imageSmoothingEnabled = false;
+            for (const p of S.players.values()) {
+                if (!p.alive || p.cap < 0 || S.grid[p.cap] !== p.id) continue;
+                const [x, y] = cellXY(p.cap);
+                const cx=x+.5,top=y-5.9;
+                if(hallArt.naturalWidth)ctx.drawImage(hallArt,cx-4.2,top,8,6.93);
+                ctx.fillStyle='#161410';ctx.fillRect(cx+.06,top-.4,2.36,1.26);
+                ctx.drawImage(flagFor(p.id).canvas,cx+.14,top-.32,2.2,1.1);
+                if(p.capHp!=null&&(scale>=4||p.capHp<500)){
+                    ctx.fillStyle='#181a23';ctx.fillRect(cx-2.55,top-.95,5.1,.48);
+                    ctx.fillStyle=p.capHp<=250?'#ff815d':'#73e2a5';ctx.fillRect(cx-2.45,top-.86,4.9*p.capHp/500,.30);
+                    if(p.capHp<=250)drawSmoke(cx-1.8,top+1,4,ts);
+                }
+            }
+        }
+
+        // FETİH ŞERİTİ: fethedilmekte olan piksel, ülke renginde animasyonlu çizgili görünür
+        function drawPending(ts) {
+            if (!S.pending.size) return;
+            const phase = ((ts || 0) / 45) % 8;
+            for (const [i, pid] of S.pending) {
+                if (S.activeCaptures.get(pid) !== i) continue;
+                const [x, y] = cellXY(i);
+                const o = rgbOfOwner(pid), col = `rgb(${o[0]},${o[1]},${o[2]})`;
+                ctx.fillStyle = `rgba(${o[0]},${o[1]},${o[2]},0.28)`; ctx.fillRect(x, y, gridSize, gridSize);
+                ctx.save(); ctx.beginPath(); ctx.rect(x, y, gridSize, gridSize); ctx.clip();
+                ctx.strokeStyle = col; ctx.lineWidth = 2.6;
+                ctx.beginPath();
+                for (let k = -gridSize; k < gridSize * 2; k += 8) { ctx.moveTo(x + k + phase, y + gridSize); ctx.lineTo(x + k + phase + gridSize, y); }
+                ctx.stroke(); ctx.restore();
+            }
+        }
+
+        function drawMap(ts) {
+            requestAnimationFrame(drawMap);
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            updateCaptureBar();
+            if (ui !== 'GAME' || !S.grid) return;
+            if (mapDirty) { mapCtx.putImageData(mapImg, 0, 0); mapDirty = false; }
+            if (frontDirty) recomputeFront();
+
+            ctx.imageSmoothingEnabled = false;
+            // Artwork is separate from the server-authoritative ownership layer.
+            if(islandCanvas)ctx.drawImage(islandCanvas,offsetX,offsetY,COLS*scale,ROWS*scale);
+            else if (terrainImage.complete && terrainImage.naturalWidth) {
+                ctx.drawImage(terrainImage, offsetX, offsetY, COLS * gridSize * scale, ROWS * gridSize * scale);
+            } else {
+                ctx.fillStyle = '#7a96a6';
+                ctx.fillRect(offsetX, offsetY, COLS * gridSize * scale, ROWS * gridSize * scale);
+            }
+            ctx.drawImage(mapCanvas, 0, 0, COLS, ROWS, offsetX, offsetY, COLS * gridSize * scale, ROWS * gridSize * scale);
+
+            ctx.save();
+            ctx.translate(offsetX, offsetY);
+            ctx.scale(scale, scale);
+
+            if (borderDirty) buildBorders();
+            drawSea(ts);
+            if (borderPath) { ctx.strokeStyle = 'rgba(0,0,0,0.65)'; ctx.lineWidth = 1.6; ctx.stroke(borderPath); }
+            // CEPHE: saldırılabilir düşman pikselleri nabız gibi kırmızı yanar
+            if (frontCells.length) {
+                const a = 0.25 + 0.2 * Math.sin((ts || 0) / 250);
+                ctx.fillStyle = `rgba(255, 40, 40, ${a})`;
+                for (const i of frontCells) { const [x, y] = cellXY(i); ctx.fillRect(x, y, gridSize, gridSize); }
+            }
+            drawPending(ts);
+            drawIndustry(ts);
+            drawCapitalFlags(ts);
+            const troops=visibleArmies(S.you);
+            const units=[];
+            for (const army of troops) {
+                if((army.artillery||army.naval)&&army.id===selectedArmyId) {
+                    const [x,y]=cellXY(army.idx),r=PXCore.specOf(army).range;
+                    if(r) rangeCircle(x+.5,y+.5,r);
+                    if(army.naval)rangeCircle(x+.5,y+.5,7,true);
+                }
+                if(army.area) {
+                    const r=army.area;
+                    ctx.save();ctx.strokeStyle='#ffd760';ctx.lineWidth=1.5/scale;ctx.setLineDash([5/scale,4/scale]);
+                    if(r.path)traceArea(r.path);
+                    else ctx.strokeRect(r.x0,r.y0,r.x1-r.x0+1,r.y1-r.y0+1);
+                    ctx.restore();
+                }
+                if (army.capture) {
+                    ctx.save(); ctx.beginPath();
+                    for (const i of army.capture.cells) {const [x,y]=cellXY(i);ctx.rect(x,y,1,1);}
+                    ctx.clip();
+                    ctx.fillStyle='rgba(255,210,70,0.25)';
+                    for (const i of army.capture.cells) {const [x,y]=cellXY(i);ctx.fillRect(x,y,1,1);}
+                    const xs=army.capture.cells.map(i=>i%COLS), ys=army.capture.cells.map(i=>Math.floor(i/COLS));
+                    if (xs.length) {
+                        const x=Math.min(...xs),y=Math.min(...ys),w=Math.max(...xs)-x+1,h=Math.max(...ys)-y+1;
+                        ctx.beginPath(); ctx.strokeStyle='rgba(45,35,20,0.8)'; ctx.lineWidth=0.35;
+                        const offset=((ts || 0)/250)%1.5;
+                        for (let k=-h-1.5;k<w+h;k+=1.5) {ctx.moveTo(x+k+offset,y+h);ctx.lineTo(x+k+h+offset,y);}
+                        ctx.stroke();
+                    }
+                    ctx.restore();
+                }
+                const [tx,ty]=cellXY(army.idx);
+                let pos=armyVisuals.get(army.id);
+                if (!pos) {pos={x:tx,y:ty,fromX:tx,fromY:ty,toX:tx,toY:ty,at:performance.now()};armyVisuals.set(army.id,pos);}
+                const progress=Math.max(0,Math.min(1,(performance.now()-pos.at)/1000));
+                pos.x=pos.fromX+(pos.toX-pos.fromX)*progress;
+                pos.y=pos.fromY+(pos.toY-pos.fromY)*progress;
+                units.push({army,pos,progress,owner:army.owner??S.me,x:(pos.x+.5)*armyArtPixelsPerCell,y:(pos.y+.5)*armyArtPixelsPerCell});
+            }
+            drawWakes(units,ts);
+            drawInfantry(units,ts);
+            drawAircraft(ts);
+            if(outline?.length) {
+                ctx.save();ctx.lineWidth=2/scale;ctx.strokeStyle='#ff642b';
+                traceArea(outline);ctx.fillStyle='#ff8b3644';ctx.fill('evenodd');ctx.restore();
+            }
+            drawPlacement();
+            // başkent adayı: YEŞİL kenarlık
+            if (S.capCand >= 0) {
+                const [x, y] = cellXY(S.capCand);
+                ctx.strokeStyle = '#2ecc71'; ctx.lineWidth = 3.2 / Math.min(scale, 2);
+                ctx.strokeRect(x + 0.5, y + 0.5, gridSize - 1, gridSize - 1);
+                ctx.strokeStyle = '#fff'; ctx.lineWidth = 1 / Math.min(scale, 2); ctx.strokeRect(x - 1.5, y - 1.5, gridSize + 3, gridSize + 3);
+            }
+            // Fare üstü: yapılabilir mi?
+            if (hoverIdx >= 0 && !isDragging) {
+                let col = '#ffffff';
+                if (capSelectActive()) col = capCellValid(hoverIdx) ? '#2ecc71' : '#e74c3c';
+                else if (S.phase === 'PLAYING') col = (!LAND_MASK[hoverIdx] || S.grid[hoverIdx] === -1 || S.grid[hoverIdx] === S.me || clientView.activeWar(S.me,S.grid[hoverIdx])) ? '#2ecc71' : '#e74c3c';
+                else if (S.phase === 'SETUP') col = (LAND_MASK[hoverIdx] && S.grid[hoverIdx] === -1 && PXCore.adjacentOwned(S.grid, hoverIdx, S.me)) ? '#2ecc71' : '#e74c3c';
+                const [x, y] = cellXY(hoverIdx);
+                ctx.strokeStyle = col; ctx.lineWidth = 2 / scale;
+                ctx.strokeRect(x, y, gridSize, gridSize);
+            }
+            ctx.restore();
+            if (selectionBox) {
+                const {x,y,end}=selectionBox;
+                ctx.save();
+                ctx.fillStyle=occupyId?'rgba(237,93,47,.23)':'rgba(255,217,94,.18)';
+                ctx.strokeStyle=occupyId?'#ff8357':'#ffdf69';ctx.lineWidth=2;
+                ctx.fillRect(x,y,end.x-x,end.y-y);
+                ctx.strokeRect(x,y,end.x-x,end.y-y);
+                ctx.restore();
+            }
+        }
+
+        // alt ekran fetih çubuğu: kuyruktaki başın ilerlemesi (0.5-1.0 sn), %100'de piksel katılaşır
+        function updateCaptureBar() {
+            const wrap = $('captureBarWrap');
+            const show = ui === 'GAME' && S.phase === 'PLAYING' && S.you.alive && (S.you.queue > 0 || S.capBar);
+            wrap.style.display = show ? 'block' : 'none';
+            if (!show) return;
+            let pct = 0;
+            if (S.capBar) pct = Math.max(0, Math.min(1, (performance.now() - S.capBar.start) / S.capBar.ms));
+            $('captureBar').style.width = (pct * 100).toFixed(0) + '%';
+            const remaining = S.capBar ? Math.max(0, S.capBar.ms - (performance.now() - S.capBar.start)) : 0;
+            $('captureLabel').textContent = 'FETİH %' + (pct * 100).toFixed(0) + ' · ' + (remaining / 1000).toFixed(3) + ' sn · kuyruk: ' + S.you.queue;
+        }
+
+        /* ================================================ BAŞKENT SEÇİMİ ==== */
+        function capSelectActive() {
+            if (ui !== 'GAME' || !S.you.alive) return false;
+            return (S.phase === 'SETUP' && S.you.capital < 0) || (S.phase === 'PLAYING' && S.you.needCap && S.you.capDue > 0) || (S.phase === 'PLAYING' && S.relocating);
+        }
+        function capCellValid(idx) {
+            if (!S.grid || !LAND_MASK[idx]) return false;
+            if (S.phase === 'SETUP') return S.grid[idx] === -1;
+            return S.grid[idx] === S.me && !(S.relocating && idx === S.you.capital);
+        }
+        function syncCapSelect() {
+            if (!capSelectActive()) { S.capCand = -1; S.relocating = false; $('capitalPrompt').style.display = 'none'; }
+        }
+        function pickCapitalCandidate(idx) {
+            if (!capCellValid(idx)) return toastOnce('capbad', S.phase === 'SETUP' ? 'Başkent için boş bir kara parçası seç.' : 'Yeni başkent için kendi karalarından birini seç.', 'bad', 1200);
+            S.capCand = idx;                       // yeşil kenarlık + alt onay çubuğu (kesinleşmez)
+            $('capitalPromptText').textContent = S.relocating ? 'Bayrak buraya taşınsın mı? Bedel: −2 puan (Evet / Hayır)' : 'Bu başkenti onaylıyor musunuz? (Evet / Hayır)';
+            $('capitalPrompt').style.display = 'flex';
+        }
+        function toggleRelocate() {
+            if (ui !== 'GAME' || S.phase !== 'PLAYING' || !S.you.alive || S.you.needCap) return;
+            if (S.relocating) { S.relocating = false; S.capCand = -1; $('capitalPrompt').style.display = 'none'; return updateHud(); }
+            exitGiftMode(true);
+            S.relocating = true;
+            toast('🚩 Bayrağı taşımak için kendi pikselini seç (bedel: −2 puan).', 'ok', 4000);
+            updateHud();
+        }
+        function capitalAnswer(yes) {
+            if (yes && S.capCand >= 0) Net.send({ t: 'capital', idx: S.capCand });
+            S.relocating = false;
+            S.capCand = -1;
+            $('capitalPrompt').style.display = 'none';
+        }
+
+        /* ================================================ GİRDİ (fare) ====== */
+        function cellFromEvent(e) {
+            const rect = canvas.getBoundingClientRect();
+            const mouseX = (e.clientX - rect.left - offsetX) / scale;
+            const mouseY = (e.clientY - rect.top - offsetY) / scale;
+            const c = Math.floor(mouseX / gridSize), r = Math.floor(mouseY / gridSize);
+            if (r < 0 || r >= ROWS || c < 0 || c >= COLS) return -1;
+            return r * COLS + c;
+        }
+
+        canvas.addEventListener('mousedown', e => {
+            if(occupyId) {
+                e.preventDefault();
+                if(e.button===2){outline=[];isDragging=isPainting=false;addPoint(e);}
+                return;
+            }
+            if (e.button===1) {
+                e.preventDefault();
+                if (ui!=='GAME' || S.phase!=='PLAYING' || !S.you.alive || S.gift || capSelectActive()) return;
+                if(!occupyId) {clearGroup(); selectedArmyId=null; setArmyMode(false);}
+                $('armyContext').hidden=true;
+                isDragging=isPainting=false;
+                const start=boxPoint(e);
+                selectionBox={...start,end:start};
+                return;
+            }
+            if (selectionBox) return;
+            if (e.button === 0) { // Sol Tık
+                isPainting = true;
+                handleGridInteraction(e, true);
+            }
+            if (e.button === 2 || !brushMode || capSelectActive()) { // sağ tık / tek-tık modu: sürükleyerek gezin
+                isDragging = true;
+                startX = e.clientX - offsetX;
+                startY = e.clientY - offsetY;
+            }
+        });
+        function armyAt(idx) {
+            if (idx < 0) return null;
+            const x=idx%COLS,y=Math.floor(idx/COLS);
+            return (S.you.armies || []).map(a=>{
+                const pos=armyVisuals.get(a.id) || {x:a.idx%COLS,y:Math.floor(a.idx/COLS)};
+                return {army:a, distance:Math.hypot(x-pos.x-(pos.shift||0)/armyArtPixelsPerCell,y-pos.y-(pos.shiftY||0)/armyArtPixelsPerCell)};
+            }).filter(item=>item.distance<=Math.max((item.army.naval?63:!LAND_MASK[item.army.idx]?39:item.army.type?26:23)/armyArtPixelsPerCell,5/scale)).sort((a,b)=>a.distance-b.distance)[0]?.army || null;
+        }
+        const countryTip=document.createElement('div');
+        countryTip.style.cssText='position:fixed;z-index:300;pointer-events:none;background:#11232e;color:#ffdf97;border:2px solid #ddb569;padding:10px;font-size:10px;box-shadow:3px 3px #101820';
+        countryTip.hidden=true;document.body.append(countryTip);
+        let countryTimeout;
+        canvas.addEventListener('contextmenu', e => {
+            e.preventDefault();
+            if(occupyId||performance.now()<skipContext)return;
+            const country=pl(S.grid?.[cellFromEvent(e)]);
+            countryTip.hidden=!country;
+            if(country){
+                countryTip.textContent=country.name;
+                countryTip.style.left=Math.max(0,Math.min(e.clientX+10,innerWidth-countryTip.offsetWidth-5))+'px';
+                countryTip.style.top=Math.max(0,e.clientY-46)+'px';
+                clearTimeout(countryTimeout);countryTimeout=setTimeout(()=>countryTip.hidden=true,2200);
+            }
+            if(flightOrder){clearGroup();isDragging=false;return;}
+            if(pendingBuildKind) {setArmyMode(false);return;}
+            const idx=cellFromEvent(e);
+            const deck=armyAt(idx);
+            if(deck?.type==='carrier'&&S.phase==='PLAYING'&&(idx===deck.idx||!buildingAt(idx)))return openBuilding(deckSite(deck),e);
+            const parked=(S.you.aircraft||[]).filter(a=>a.owner===S.me&&a.state==='parked'&&!a.deck);
+            const plane=parked.find(a=>{
+                const row=parked.filter(v=>v.base===a.base);
+                return Math.hypot(idx%COLS-a.x-.5-(row.indexOf(a)-(row.length-1)/2)*3.9,Math.floor(idx/COLS)-a.y-2.4)<1.9;
+            });
+            const site=buildingAt(idx)||(plane&&sites().find(b=>b.id===plane.base));
+            if(site && S.phase==='PLAYING' && armyAt(cellFromEvent(e))?.type!=='submarine') return openBuilding(site,e);
+            closeBuildingDetail();
+            let army=armyAt(cellFromEvent(e));
+            const group=selectedGroup.size>1;
+            if (group && !selectedGroup.has(army?.id))
+                army=(S.you.armies||[]).find(a=>selectedGroup.has(a.id) && !a.fighting);
+            if (!army || S.phase !== 'PLAYING') return;
+            if (!group) { clearGroup(); setArmyMode(false); }
+            isDragging=false; selectedArmyId=army.id;
+            $('armySplit').style.display=group||!LAND_MASK[army.idx]?'none':'';
+            $('armySplit').textContent=`BÖL (${PXCore.specOf(army).batch})`;
+            updateSubMenu(army);
+            $('occupyBtn').style.display=group||army.fighting||army.naval?'none':'';
+            $('armyMerge').style.display=army.naval?'none':'';
+            $('armyMerge').textContent=group?`BİRLEŞTİR (${selectedGroup.size})`:'BİRLEŞTİR';
+            const menu=$('armyContext');
+            menu.hidden=false;
+            menu.style.left=Math.max(0,Math.min(e.clientX,innerWidth-menu.offsetWidth-6))+'px';
+            menu.style.top=Math.max(0,Math.min(e.clientY,innerHeight-menu.offsetHeight-6))+'px';
+        });
+
+        window.addEventListener('mousemove', e => {
+            if(outline){addPoint(e);return;}
+            if (selectionBox) { selectionBox.end=boxPoint(e); return; }
+            if (isDragging) {
+                offsetX = e.clientX - startX;
+                offsetY = e.clientY - startY;
+                clampCamera();
+            } else if (isPainting && brushMode) {
+                handleGridInteraction(e, false);
+            }
+            if (e.target === canvas) hoverIdx = cellFromEvent(e); else hoverIdx = -1;
+        });
+
+        canvas.addEventListener('auxclick',e=>{if(e.button===1)e.preventDefault();});
+        window.addEventListener('blur',()=>{selectionBox=outline=null;isDragging=isPainting=false;});
+        window.addEventListener('mouseup', e => {
+            if(e.button===2&&outline) {
+                addPoint(e);
+                if(new Set(outline).size>=3) {
+                    Net.send({t:'occupy',id:occupyId,path:outline});
+                    clearGroup();
+                } else {outline=null;toastOnce('area','Bir alanın etrafını çiz.','warn');}
+                skipContext=performance.now()+180;
+            }
+            if (e.button===1 && selectionBox) finishBox(e);
+            isDragging = false;
+            isPainting = false;
+            lastCell = -1;
+            
+        });
+
+        const isMobileLayout = () => window.PX_LAYOUT === 'mobile';
+        const minScale = () => (isMobileLayout() ? 0.3 : 0.6);   // telefonda tüm haritayı görebilmek için daha uzak zoom
+        canvas.addEventListener('wheel', e => {
+            e.preventDefault();
+            if (selectionBox) return;
+            const zoomIn = e.deltaY < 0;
+            const newScale = Math.max(minScale(), Math.min(20, zoomIn ? scale * 1.1 : scale / 1.1));
+            const k = newScale / scale;
+            offsetX = e.clientX - (e.clientX - offsetX) * k;
+            offsetY = e.clientY - (e.clientY - offsetY) * k;
+            scale = newScale;
+            clampCamera();
+        }, { passive: false });
+
+        /* ---- DOKUNMATİK: 1 parmak = fırça/tek tık (fare sol tık ile aynı), 2 parmak = kaydır + sıkıştırarak yakınlaştır ---- */
+        let pinch = null, touchLocked = false;
+        const tPt = (t) => ({ clientX: t.clientX, clientY: t.clientY, target: canvas });
+        canvas.addEventListener('touchstart', e => {
+            e.preventDefault();
+            if (e.touches.length >= 2) {
+                isPainting = false; isDragging = false; lastCell = -1;  touchLocked = true;
+                const a = e.touches[0], b = e.touches[1];
+                pinch = { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1, cx: (a.clientX + b.clientX) / 2, cy: (a.clientY + b.clientY) / 2 };
+                return;
+            }
+            if (touchLocked) return;
+            const t = e.touches[0], pe = tPt(t);
+            isPainting = true; handleGridInteraction(pe, true);
+            if (!brushMode || capSelectActive()) { isDragging = true; startX = t.clientX - offsetX; startY = t.clientY - offsetY; }
+            hoverIdx = cellFromEvent(pe);
+        }, { passive: false });
+        canvas.addEventListener('touchmove', e => {
+            e.preventDefault();
+            if (e.touches.length >= 2 && pinch) {
+                const a = e.touches[0], b = e.touches[1];
+                const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1, cx = (a.clientX + b.clientX) / 2, cy = (a.clientY + b.clientY) / 2;
+                offsetX += cx - pinch.cx; offsetY += cy - pinch.cy;
+                const ns = Math.max(minScale(), Math.min(20, scale * d / pinch.d)), k = ns / scale;
+                offsetX = cx - (cx - offsetX) * k; offsetY = cy - (cy - offsetY) * k; scale = ns;
+                pinch.d = d; pinch.cx = cx; pinch.cy = cy;
+                clampCamera(); return;
+            }
+            if (touchLocked || !e.touches.length) return;
+            const t = e.touches[0];
+            if (isDragging) { offsetX = t.clientX - startX; offsetY = t.clientY - startY; clampCamera(); }
+            else if (isPainting && brushMode) handleGridInteraction(tPt(t), false);
+        }, { passive: false });
+        const touchEnd = (e) => {
+            e.preventDefault();
+            if (e.touches.length === 0) { isDragging = false; isPainting = false; lastCell = -1; pinch = null; touchLocked = false; hoverIdx = -1;  }
+            else if (e.touches.length === 1) pinch = null;   // parmak kalktı: tüm parmaklar kalkana dek boyama yok
+        };
+        canvas.addEventListener('touchend', touchEnd, { passive: false });
+        canvas.addEventListener('touchcancel', touchEnd, { passive: false });
+
+        // görünüm düğmesi etiketi (oyun içi alt menü)
+        function updateLayoutBtn() { const b = document.getElementById('layoutSubBtn'); if (b) b.textContent = 'GÖRÜNÜM: ' + (window.PX_LAYOUT === 'mobile' ? 'MASAÜSTÜNE GEÇ' : 'MOBİLE GEÇ'); }
+        window.addEventListener('pxlayout', updateLayoutBtn);
+
+        window.addEventListener('resize', () => {
+            canvas.width = window.innerWidth; canvas.height = window.innerHeight; clampCamera();
+        });
+        window.addEventListener('keydown', e => {
+            if (e.key === 'Escape') { $('armyContext').hidden=true; clearGroup(); selectedArmyId=null; setArmyMode(false); exitGiftMode(); closeAllWindows(); if (S.capCand >= 0) capitalAnswer(false); S.relocating = false; syncCapSelect(); updateHud(); }
+        });
+
+        let lastCell = -1;
+        function lineCells(a, b) { // Bresenham: hızlı fare hareketinde boşluk kalmasın
+            let x0 = a % COLS, y0 = Math.floor(a / COLS); const x1 = b % COLS, y1 = Math.floor(b / COLS);
+            const dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+            let err = dx + dy; const out = [];
+            for (let g = 0; g < 400; g++) {
+                out.push(y0 * COLS + x0);
+                if (x0 === x1 && y0 === y1) break;
+                const e2 = 2 * err;
+                if (e2 >= dy) { err += dy; x0 += sx; }
+                if (e2 <= dx) { err += dx; y0 += sy; }
+            }
+            return out;
+        }
+
+        let pendingBuildKind = null;
+        function setArmyMode() {
+            flightOrder=null;
+            pendingBuildKind=null;
+            $('armyHint').textContent='';
+            closeBuildingDetail();
+            $('industries').hidden=true;
+            $('industryToggle').setAttribute('aria-expanded','false');
+        }
+        window.armyAction = function(action) {
+            if (selectedArmyId && action==='merge_army' && selectedGroup.size>1) {
+                Net.send({t:action,id:selectedArmyId,ids:[...selectedGroup]});
+                clearGroup();
+            } else if (selectedArmyId && ['split_army','merge_army','dive','sub_fire'].includes(action)) Net.send({t:action,id:selectedArmyId});
+            $('armyContext').hidden=true;
+        };
+
+        function handleGridInteraction(e, fresh) {
+            if (ui !== 'GAME' || !S.grid) return;
+            let idx = cellFromEvent(e);
+            if (idx < 0) return;
+            if(fresh&&(selectedArmyId||selectedGroup.size||flightOrder?.mode==='strike')&&!occupyId&&!pendingBuildKind){
+                for(const p of S.players.values())if(p.alive&&p.cap>=0&&clientView.activeWar(S.me,p.id)){
+                    const dx=idx%COLS-p.cap%COLS,dy=Math.floor(idx/COLS)-Math.floor(p.cap/COLS);
+                    if(Math.abs(dx)<=3&&dy>=-5&&dy<=0){idx=p.cap;break;}
+                }
+            }
+            if (S.phase !== 'SETUP' && S.phase !== 'PLAYING') return;
+            if (!S.you.alive) return toastOnce('dead', 'Elendin; izleyicisin.', 'bad');
+            if (S.gift) return;
+            if (occupyId) return;
+            if(flightOrder){if(fresh)sendFlight(idx);return;}
+            if (fresh && selectedGroup.size && S.phase==='PLAYING' && !capSelectActive()) {
+                const ids=(S.you.armies||[]).filter(u=>selectedGroup.has(u.id) && !u.fighting).map(u=>u.id);
+                if (ids.length) Net.send({t:'move_group',ids,idx});
+                clearGroup();
+                return;
+            }
+            if(fresh) closeBuildingDetail();
+            if (pendingBuildKind) {
+                if(fresh) confirmSite(idx);
+                return;
+            }
+            // capital select
+            if (capSelectActive()) { if (fresh) pickCapitalCandidate(idx); return; }
+            if (S.phase === 'PLAYING' && !S.gift) {
+                if (!fresh) return;
+                const army=armyAt(idx);
+                const selected=(S.you.armies||[]).find(a=>a.id===selectedArmyId);
+                // A nearby beach or water cell can be inside the selected sprite's hit area.
+                const nearTarget=army?.id===selected?.id && selected && idx!==selected.idx;
+                if (selected && !selected.fighting && (nearTarget || army?.fighting || clientView.activeWar(S.me,S.grid[idx]))) {
+                    Net.send({t:'move_infantry',id:selected.id,idx:army?.fighting ? army.idx : idx});
+                } else if (army) {
+                    selectedArmyId=army.id;
+                    const spec=PXCore.specOf(army);
+                    toastOnce('unitselect',army.artillery?'Savaş Topu · 9 piksel menzil · 5 sn dolum · Hedefi yavaşlatır.':army.type==='submarine'?'Denizaltı · Sağ tıkla dal veya ateş iznini değiştir.':army.naval?`${spec.unit} · Deniz 7 · Kıyı ${spec.range} · ${spec.reload/1000} sn dolum`:army.seaTarget?'Çıkarma gemisi ateş altında · Hız %22 · Rota değiştirebilirsin.':army.shelled?'Bombardıman altında · Hız %45 · Geri çekilmek için yeni hedef seç.':
+                        'Ordu seçildi. Düşman binasına tıklarsan yıkar, etrafını sararsan ele geçirirsin.', 'ok');
+                } else if (selectedArmyId) Net.send({t:'move_infantry',id:selectedArmyId,idx});
+                else toastOnce('selectunit','Önce bir asker seç.','warn');
+                return;
+            }
+        }
+
+        function toggleBrushMode() {
+            brushMode = !brushMode;
+            const btn = $('brushToggleBtn');
+            btn.innerHTML = brushMode ? "<span>🖌️</span> MOD: FIRÇA" : "<span>🖱️</span> MOD: TEK TIK";
+        }
+
+        /* ===================================================== HUD ========= */
+        function updateHud() {
+            if (ui !== 'GAME') return;
+            const you = S.you, me = pl(S.me);
+            if (pendingBuildKind && (!you.alive || S.phase!=='PLAYING' || capSelectActive() || S.gift)) setArmyMode(false);
+            const px = me ? me.px : 0;
+            let phaseTxt = '', infoTxt = '', status = '';
+            if (S.phase === 'SETUP') {
+                phaseTxt = `İLK YERLEŞİM: ${S.timer}s`;
+                infoTxt = `KALAN PİKSEL: ${you.pool}`;
+                status = you.capital < 0 ? 'Başkent için bir kara parçasına tıkla, sonra onayla!' : (you.pool > 0 ? 'Başkent kuruldu! Kalan piksellerini yerleştir.' : 'Yerleşim tamam. Diğerleri bekleniyor…');
+            } else if (S.phase === 'PLAYING') {
+                phaseTxt = `TUR ${S.round}/300 · ZAR: ${S.timer}s` + (S.round <= protRounds() ? ' · 🛡 KORUMA' : '') + ((isFinite(S.navalAt) && !navalOpenNow()) ? ` · ⚓ ${Math.max(1, Math.ceil((S.navalAt - Date.now()) / 1000))}s` : '');
+                infoTxt = `PUAN: ${you.points} | PİKSEL: ${px} | HIZ: ${PXCore.expansionRate(px)}/sn | KUYRUK: ${you.queue}`;
+                if (!you.alive) status = 'Ülken yok edildi. İzleyicisin.';
+                else if (you.needCap && you.capDue > 0) status = `Yeni başkent seç! Kalan süre: ${you.capDue}s`;
+                else if (you.needCap) status = 'Başkent yıkıldı. 30 saniye sonra güvenli bir noktada yeniden kurulacak.';
+                else if ((you.armies||[]).some(a=>a.crossing?.underFire)) status='⚠ Çıkarma ateş altında! İniş boyunca en fazla %30 kayıp.';
+                else if ((you.armies||[]).some(a=>a.crossing)) {
+                    const t=you.armies.find(a=>a.id===selectedArmyId)?.crossing||you.armies.find(a=>a.crossing).crossing;
+                    status=`⚓ ${t.kind==='land'?'Kıyıya çıkılıyor':'Gemiye biniliyor'} · ${Math.ceil(t.remainingMs/1000)} sn`;
+                }
+                else if ((you.armies||[]).some(a=>a.fighting)) status='⚔ Çatışma sürüyor. Takviye için başka bir ordu seçip kırmızı alana tıkla.';
+                else status='Orduyu seç, ardından hedefe tıkla. Düşman toprağı için savaş ilan et.';
+            } else if (S.phase === 'ENDED') {
+                phaseTxt = 'OYUN BİTTİ'; infoTxt = `PİKSEL: ${px}`; status = 'Oyun sona erdi.';
+            }
+            if (S.gift) status = 'Müttefikine göndermek istediğin puanı gir.';
+            if (S.relocating) status = '🚩 Bayrağı taşımak istediğin kendi pikselini seç (−2 puan).';
+            $('phaseInfo').textContent = you.needCap && you.capDue>0 ? `BAŞKENT DÜŞTÜ · Kendi toprağına tıkla · ${you.capDue} sn` : phaseTxt;
+            if(S.cfg?.MAP==='teams'&&S.phase==='PLAYING')$('phaseInfo').textContent=`T${S.round}/100 · ${S.timer} sn · `+(S.round<=15?`SAVAŞA ${16-S.round} TUR`:'DÜELLO · BARIŞ YOK');
+            if(you.morale>0)$('phaseInfo').textContent=`BAŞKENT YIKILDI · MORAL −%25 · ${Math.ceil(you.morale/1000)} sn`;
+            const armor=(you.armies||[]).reduce((sum,a)=>sum+(PXCore.isTank(a)?a.count:0),0);
+            const fleet=(you.armies||[]).reduce((sum,a)=>sum+(a.naval?a.count:0),0);
+            const guns=(you.armies||[]).reduce((sum,a)=>sum+(a.artillery?a.count:0),0);
+            $('playerInfo').textContent = `PUAN: ${you.points || 0} | ASKER: ${you.infantry || 0} | TANK: ${armor} | TOP: ${guns} | GEMİ: ${fleet}`;
+            if (me) {
+                $('ownCountryName').textContent = me.name;
+                $('ownCountryFlag').src = flagFor(S.me).url;
+            }
+            $('turnStatus').textContent = status;
+            $('turnTimer').textContent = (S.phase === 'SETUP' || S.phase === 'PLAYING') ? `${S.timer}s` : '';
+            $('ptsVal').textContent = (you.money!=null ? you.money : (S.phase === 'PLAYING' ? you.points : '-'));
+            $('ptsVal').style.color = (you.money!=null ? (you.money < 0 ? '#e74c3c' : '#2ecc71') : ((S.phase === 'PLAYING' && you.points < 0) ? '#e74c3c' : '#fff'));
+            // economy panel
+            const setT=(id,v)=>{ const el=$(id); if(el) el.textContent=v; };
+            updateIndustry();
+            if (you.money!=null) {
+                setT('ecoIncome', '+'+(you.netIncome!=null?you.netIncome:0));
+                setT('ecoUpkeep', '-'+(you.upkeep!=null?you.upkeep:0));
+                setT('ecoInf', you.infantry||0);
+                setT('ecoTank',armor);
+                const fac=(you.buildings||[]).filter(b=>b.owner===S.me&&b.type==='factory'&&!b.constructing&&!b.disabled).length;
+                setT('ecoFac', fac);
+                setT('ecoNext', Math.max(0,Math.ceil((you.nextIncomeMs||0)/1000))+'s');
+            }
+            const rb = $('relocBtn');
+            const canReloc = S.phase === 'PLAYING' && you.alive && !you.needCap && you.capital >= 0;
+            rb.style.display = canReloc ? 'flex' : 'none';
+            if (canReloc) {
+                const atWar = S.wars.some(w => w[3] && (w[0] === S.me || w[1] === S.me));
+                rb.disabled = !S.relocating && (atWar || you.points < 0 || !!S.gift);
+                rb.title = atWar ? 'Savaş sürerken başkent taşınamaz' : (you.points < 0 ? 'Borcun varken başkent taşınamaz' : 'Bayrağı kendi pikselinden birine taşı (−2 puan)');
+                rb.textContent = S.relocating ? '✖ İPTAL' : '🚩 BAŞKENT TAŞI (−2)';
+            }
+            if (S.phase === 'PLAYING') { $('dice1').textContent = you.dice[0] || '?'; $('dice2').textContent = you.dice[1] || '?'; }
+            else { $('dice1').textContent = '?'; $('dice2').textContent = '?'; }
+            updateWarInfo();
+            if (S.phase === 'ENDED') exitGiftMode(true);
+        }
+
+        function updateWarInfo() {
+            const box = $('warInfo');
+            const lines = [];
+            if (S.phase === 'PLAYING') {
+                for (const w of S.wars) {
+                    if (w[0] !== S.me && w[1] !== S.me) continue;
+                    const o = pl(w[0] === S.me ? w[1] : w[0]);
+                    if (!o) continue;
+                    lines.push(w[3] ? `⚔ ${o.name}: SAVAŞ AKTİF` : `⏳ ${o.name}: savaş ${S.timer}s sonra (TUR ${w[2]})`);
+                }
+            }
+            if (lines.length) { box.style.display = 'block'; box.innerHTML = lines.map(escapeHtml).join('<br>'); }
+            else box.style.display = 'none';
+        }
+
+        /* ============================================ GAZETE / SOHBET ====== */
+        const NEWS_LIMIT = 50; // bellek şişmesin: son 50 kayıt
+        function addLine(div) {
+            const box = $('newspaperChatMessages');
+            box.appendChild(div);
+            while (box.children.length > NEWS_LIMIT) box.removeChild(box.firstChild);
+            box.scrollTop = box.scrollHeight;
+        }
+        function toggleNews() {
+            const p = $('leftNewspaperChat'); p.classList.toggle('collapsed');
+            $('newsToggle').textContent = p.classList.contains('collapsed') ? '▲' : '▼';
+        }
+        // satır: [bayrak] [isim]: .......... sağa yaslı duyuru metni  (renk yok; yalnızca isim + özel bayrak)
+        function newsRow(kindCls, flagsHtml, nameHtml, text) {
+            const d = document.createElement('div');
+            d.className = 'news-item ' + kindCls;
+            d.innerHTML = `<div class="who">${flagsHtml}</div>${nameHtml ? `<div class="nm">${nameHtml}:</div>` : ''}<div class="tx">${escapeHtml(text)}</div>`;
+            return d;
+        }
+        function addNews(text, kind, who) {
+            const ids = (who || []).filter(id => pl(id)).slice(0, 2);
+            addLine(newsRow(['war', 'peace', 'ally'].includes(kind) ? kind : '', ids.map(flagImg).join(''), '', text));
+            if (kind === 'war' && ui === 'GAME') toastOnce('news_' + text.slice(0, 20), text, 'war', 800);
+        }
+        function onChat(m) {
+            const p = pl(m.from);
+            addLine(newsRow('', p ? flagImg(p.id) : '', p ? escapeHtml(p.name) : '?', m.text));
+        }
+        function onDm(m) {
+            const partner = m.from === S.me ? m.to : m.from;
+            if (!private1v1Logs[partner]) private1v1Logs[partner] = [];
+            private1v1Logs[partner].push({ from: m.from, text: m.text });
+            if (private1v1Logs[partner].length > 100) private1v1Logs[partner].shift();
+            if (m.from !== S.me && !(active1v1Partner && active1v1Partner.id === partner && $('chat1v1Window').style.display === 'flex')) {
+                unreadMessages[partner] = true;
+            }
+            render1v1Messages(); refreshDiplomacyList(); updateBadges();
+        }
+
+        /* ---------- oyun sonu: sıralama + SAVAŞ DENEYİMİ ---------- */
+        function onOver(m) {
+            exitGiftMode(true);
+            if (S.capCand >= 0) capitalAnswer(false);
+            const names = (m.winners || []).map(id => (pl(id) || {}).name).filter(Boolean);
+            $('overWinner').textContent = S.cfg?.MAP==='teams'&&names.length===2?'BERABERLİK':names.length ? 'KAZANAN: ' + names.join(', ') : 'KAZANAN YOK';
+            $('overReason').textContent = m.reason || '';
+            const t = $('overTable'); t.innerHTML = '';
+            let myExp = 0;
+            (m.rank || []).forEach((r, i) => {
+                const p = pl(r.id); if (!p) return;
+                const row = document.createElement('div');
+                row.className = 'rank-row' + (r.id === S.me ? ' me' : '') + (i === 0 ? ' top' : '');
+                row.innerHTML = `<span>${i + 1}.</span>${flagImg(r.id)}<span>${escapeHtml(p.name)}${p.bot ? ' 🤖' : ''}</span><span>${r.px} px</span><span style="color:#f1c40f;">${r.exp ? '+' + r.exp + ' EXP' : '—'}</span>`;
+                t.appendChild(row);
+                if (r.id === S.me) myExp = r.exp;
+            });
+            // EXP yalnızca bir kez eklenir (maç numarasına göre) — yerel kayıt; hesap sistemi yok
+            let total = parseInt(store('local', 'px_exp') || '0', 10) || 0;
+            if (m.match && store('local', 'px_exp_match') !== m.match) {
+                total += myExp; store('local', 'px_exp', String(total)); store('local', 'px_exp_match', m.match);
+            }
+            $('overExp').textContent = 'SAVAŞ DENEYİMİ: ' + (myExp ? '+' + myExp : '+0') + '  (toplam ' + total + ')';
+            $('overOverlay').style.display = 'flex';
+        }
+
+        function sendGazetteMessage() {
+            if (!canChatGazette) return;
+            const input = $('gazetteInput');
+            const text = input.value.trim();
+            if (!text || ui !== 'GAME') return;
+            Net.send({ t: 'chat', text: text });
+            input.value = "";
+            cooldownBtn($('gazetteSendBtn'), ((S.cfg && S.cfg.CHAT_COOLDOWN_MS) || 5000) / 1000, (v) => { canChatGazette = v; });
+        }
+        function send1v1Message() {
+            if (!canChat1v1 || !active1v1Partner) return;
+            const input = $('chat1v1Input');
+            const text = input.value.trim();
+            if (!text) return;
+            Net.send({ t: 'dm', to: active1v1Partner.id, text: text });
+            input.value = "";
+            cooldownBtn($('chat1v1SendBtn'), ((S.cfg && S.cfg.DM_COOLDOWN_MS) || 3000) / 1000, (v) => { canChat1v1 = v; });
+        }
+        function cooldownBtn(btn, secs, setFlag) {
+            setFlag(false);
+            let left = Math.ceil(secs);
+            btn.disabled = true; btn.innerText = `${left}s`;
+            const iv = setInterval(() => {
+                left--;
+                if (left <= 0) { clearInterval(iv); setFlag(true); btn.disabled = false; btn.innerText = "GÖNDER"; }
+                else btn.innerText = `${left}s`;
+            }, 1000);
+        }
+
+        /* ============================================== PENCERELER ========= */
+        function toggleSubMenu() {
+            setArmyMode();
+            const sub = $('subMenu');
+            sub.style.display = (sub.style.display === 'flex') ? 'none' : 'flex';
+        }
+        function openWindow(windowId) {
+            closeAllWindows();
+            $(windowId).style.display = 'flex';
+            if (windowId === 'diplomacyWindow') refreshDiplomacyList();
+            updateBadges();
+        }
+        function closeWindow(windowId) {
+            $(windowId).style.display = 'none';
+            if (windowId === 'chat1v1Window') active1v1Partner = null;
+        }
+        function closeAllWindows() {
+            $('councilPanel').hidden=true;
+            $('gazetteWriteWindow').style.display = 'none';
+            $('diplomacyWindow').style.display = 'none';
+            $('chat1v1Window').style.display = 'none';
+            active1v1Partner = null;
+        }
+
+        function myIncoming() { return S.props.filter(p => p.to === S.me); }
+        function updateBadges() {
+            const hasUnread = Object.values(unreadMessages).some(v => v === true);
+            const any = hasUnread || myIncoming().length > 0;
+            $('diplomacyAlertBadge').style.display = any ? 'flex' : 'none';
+            $('mainAlertBadge').style.display = any||S.council?.groups.some(g=>g.invited||g.requests.length||g.calls.length) ? 'flex' : 'none';
+        }
+        function checkGlobalBadges() { updateBadges(); }
+
+        const REL_ICON = { ally: '🤝', war: '⚔', pending: '⏳', peace: '' };
+
+        function refreshDiplomacyList() {
+            const container = $('diplomacyCountryList');
+            if (!container) return;
+            container.innerHTML = "";
+            const others = Array.from(S.players.values()).filter(p => p.id !== S.me).sort((a, b) => (b.alive - a.alive) || (b.px - a.px));
+            const enemies=others.filter(p=>p.alive&&clientView.activeWar(S.me,p.id));
+            if(enemies.length) {
+                const title=document.createElement('div');
+                title.className='section-title at-war';
+                title.textContent=`SAVAŞTA OLDUĞUM ÜLKELER (${enemies.length})`;
+                container.appendChild(title);
+                enemies.forEach(p=>countryRow(p,true));
+            }
+            const friends=others.filter(p=>p.alive&&isAlly(S.me,p.id));
+            if(friends.length){
+                const head=document.createElement('div');head.className='section-title';
+                head.textContent=`MÜTTEFİKLER (${friends.length}) · ORTAK İTTİFAK ›`;
+                head.style.cssText='color:#76bdff;cursor:pointer';head.onclick=()=>openCouncil('union');
+                container.appendChild(head);friends.forEach(p=>countryRow(p,false));
+            }
+            const inc = myIncoming();
+            if (inc.length) {
+                const t = document.createElement('div'); t.className = 'section-title'; t.textContent = 'GELEN TEKLİFLER'; container.appendChild(t);
+                inc.forEach(pr => container.appendChild(proposalRow(pr)));
+            }
+            const t2 = document.createElement('div'); t2.className = 'section-title'; t2.textContent = 'ÜLKELER (PİKSEL)'; container.appendChild(t2);
+            if (others.length === 0) {
+                container.insertAdjacentHTML('beforeend', `<div style="font-size:7px; color:#888; text-align:center; padding-top:20px;">Sunucuda aktif başka ülke yok.</div>`);
+                return;
+            }
+            others.filter(p=>!enemies.includes(p)&&!friends.includes(p)).forEach(p=>countryRow(p,false));
+            function countryRow(p,war) {
+                const div = document.createElement('div');
+                div.className = 'country-item' + (p.alive ? '' : ' dead')+(war?' at-war':'');
+                if(isAlly(S.me,p.id))div.style.background='#17477c';
+                const hasUnread = unreadMessages[p.id] ? `<div class="badge-alert">!</div>` : '';
+                div.innerHTML = `
+                    ${flagImg(p.id)}
+                    <span>${escapeHtml(p.name)}${p.bot ? ' 🤖' : ''}</span>
+                    <span class="cnt">${p.alive ? p.px : '💀'}</span>
+                    <span class="rel">${REL_ICON[relation(S.me, p.id)] || ''}</span>
+                    ${hasUnread}`;
+                div.onclick = () => open1v1Chat(p);
+                container.appendChild(div);
+            }
+        }
+
+        function proposalRow(pr) {
+            const from = pl(pr.from);
+            const row = document.createElement('div');
+            row.className = 'prop-row';
+            const label = pr.kind === 'alliance' ? '🤝 İTTİFAK teklifi' : '🕊 BARIŞ teklifi';
+            row.innerHTML = `<div style="display:flex;align-items:center;gap:6px;">${from ? flagImg(from.id) : ''}<span>${label}: ${escapeHtml(from ? from.name : '?')}</span></div>`;
+            const btns = document.createElement('div'); btns.className = 'btns';
+            const ok = document.createElement('button'); ok.className = 'dbtn peace'; ok.textContent = 'KABUL ET';
+            ok.onclick = (e) => { e.stopPropagation(); Net.send({ t: 'respond', id: pr.id, accept: true }); };
+            const no = document.createElement('button'); no.className = 'dbtn war'; no.textContent = 'REDDET';
+            no.onclick = (e) => { e.stopPropagation(); Net.send({ t: 'respond', id: pr.id, accept: false }); };
+            btns.appendChild(ok); btns.appendChild(no); row.appendChild(btns);
+            return row;
+        }
+
+        function open1v1Chat(targetPlayer) {
+            openWindow('chat1v1Window');       // önce pencereyi aç (closeAllWindows partneri sıfırlar)...
+            active1v1Partner = targetPlayer;   // ...sonra partneri ata
+            unreadMessages[targetPlayer.id] = false;
+            $('chat1v1Title').innerHTML = `${flagImg(targetPlayer.id)}<span>${escapeHtml(targetPlayer.name)}</span>`;
+            render1v1Messages();
+            renderDiploActions();
+            refreshDiplomacyList();
+            updateBadges();
+        }
+
+        function render1v1Messages() {
+            if (!active1v1Partner) return;
+            const msgBox = $('chat1v1Messages');
+            msgBox.innerHTML = "";
+            let logs = private1v1Logs[active1v1Partner.id] || [];
+            logs.forEach(msg => {
+                const sender = pl(msg.from);
+                msgBox.appendChild(newsRow('', sender ? flagImg(sender.id) : '', sender ? escapeHtml(sender.name) : '?', msg.text));
+            });
+            msgBox.scrollTop = msgBox.scrollHeight;
+        }
+
+        /* --------------------------- DİPLOMASİ BUTONLARI (1v1 penceresi) --- */
+        const armed = {};
+        function armConfirm(btn, key, fn) {
+            btn.onclick = () => {
+                if (armed[key]) { clearTimeout(armed[key]); delete armed[key]; fn(); return; }
+                btn.classList.add('armed'); btn.textContent = 'EMİN MİSİN? (TEKRAR TIKLA)';
+                armed[key] = setTimeout(() => { delete armed[key]; renderDiploActions(); }, 3000);
+            };
+        }
+        function mkBtn(cls, text, disabled, onclick, title) {
+            const b = document.createElement('button');
+            b.className = 'dbtn ' + cls; b.textContent = text; b.disabled = !!disabled;
+            if (title) b.title = title;
+            if (onclick && !disabled) b.onclick = onclick;
+            return b;
+        }
+
+        function renderDiploActions() {
+            const box = $('diploActions');
+            if (!box) return;
+            if (Object.keys(armed).length && box.querySelector('.armed')) return; // onay beklerken yeniden çizme
+            box.innerHTML = '';
+            const t = active1v1Partner && pl(active1v1Partner.id);
+            if (!t) return;
+            const rel = relation(S.me, t.id);
+            const playing = S.phase === 'PLAYING' && S.you.alive && t.alive;
+            const status = document.createElement('div'); status.className = 'diplo-status';
+            const w = warOf(S.me, t.id);
+            status.textContent = !t.alive ? 'DURUM: YOK EDİLDİ'
+                : rel === 'ally' ? 'DURUM: 🤝 MÜTTEFİK'
+                : rel === 'war' ? 'DURUM: ⚔ SAVAŞ (AKTİF)'
+                : rel === 'pending' ? `DURUM: ⏳ SAVAŞ İLAN EDİLDİ — TUR ${w[2]} başında aktifleşir`
+                : 'DURUM: BARIŞ';
+            box.appendChild(status);
+            const lk = lockBetween(S.me, t.id);
+            const left = lk ? (lk[3] - S.round) : 0;
+            if (lk) {
+                const n = document.createElement('div'); n.className = 'lock-note';
+                n.textContent = lk[2] === 'peace' ? `🕊 Barış kilidi: ${left} tur savaş ilan edilemez` : lk[2] === 'alliance' ? `🤝 İttifak kilidi: ${left} tur bozulamaz` : `💔 İttifak bozma kilidi: ${left} tur savaş/ittifak yok`;
+                box.appendChild(n);
+            }
+            const warProtected = S.phase === 'PLAYING' && S.round <= protRounds();
+            if (warProtected) { const n = document.createElement('div'); n.className = 'lock-note'; n.textContent = `🛡 Savaş koruması: TUR ${protRounds() + 1} başlayana kadar savaş ilan edilemez, işgal yapılamaz.`; box.appendChild(n); }
+            const gcd = S.you.giftCd || 0;
+            if (gcd > 0) { const n = document.createElement('div'); n.className = 'lock-note'; n.textContent = `⏳ Puan transferi bekleme süresi: ${gcd} tur.`; box.appendChild(n); }
+            S.props.filter(p => p.to === S.me && p.from === t.id).forEach(pr => box.appendChild(proposalRow(pr)));
+            const mineOut = (kind) => S.props.some(p => p.from === S.me && p.to === t.id && p.kind === kind);
+
+            const grid = document.createElement('div'); grid.className = 'diplo-grid';
+            if (rel === 'ally') {
+                const locked = lk && lk[2] === 'alliance';
+                const b = mkBtn('neutral', 'İTTİFAKI BOZ', !playing || locked, null, locked ? 'İttifak kilidi' : '');
+                if (playing && !locked) armConfirm(b, 'unally' + t.id, () => Net.send({ t: 'unally', to: t.id }));
+                grid.appendChild(b);
+            } else {
+                const blocked = lk && lk[2] === 'breakup';
+                const dis = !playing || rel !== 'peace' || mineOut('alliance') || blocked;
+                grid.appendChild(mkBtn('ally', mineOut('alliance') ? 'TEKLİF GÖNDERİLDİ' : 'İTTİFAK KUR', dis, () => Net.send({ t: 'propose', kind: 'alliance', to: t.id }),
+                    rel !== 'peace' ? 'Savaştaki ülkeyle ittifak kurulamaz' : (blocked ? 'İttifak bozma kilidi' : '')));
+            }
+            if (rel==='ally') grid.appendChild(mkBtn('gift',gcd>0 ? `PUAN VER (${gcd} TUR)` : 'PUAN VER',
+                !playing || gcd>0 || S.you.points<1,()=>enterGiftMode(t.id),'Müttefikine puan gönder'));
+            const warLocked = (lk && (lk[2] === 'peace' || lk[2] === 'breakup')) || warProtected;
+            const wb = mkBtn('war', 'SAVAŞ İLAN ET', !(playing && rel === 'peace') || warLocked, null, rel === 'ally' ? 'Önce ittifakı boz' : (warProtected ? 'Savaş koruması' : (warLocked ? 'Antlaşma kilidi' : '')));
+            if (playing && rel === 'peace' && !warLocked) armConfirm(wb, 'war' + t.id, () => Net.send({ t: 'war', to: t.id }));
+            grid.appendChild(wb);
+            const atWar = rel === 'war' || rel === 'pending';
+            grid.appendChild(mkBtn('peace', mineOut('peace') ? 'TEKLİF GÖNDERİLDİ' : 'BARIŞ TEKLİFİ GÖNDER', !(playing && atWar) || mineOut('peace'),
+                () => Net.send({ t: 'propose', kind: 'peace', to: t.id })));
+            if(S.cfg?.MAP==='teams'||myUnion()?.members.includes(t.id)){
+                for(const btn of [...grid.children])if(!btn.classList.contains('gift'))btn.remove();
+                grid.appendChild(mkBtn('ally','ORTAK İTTİFAK',false,()=>openCouncil('union')));
+            }
+            box.appendChild(grid);
+        }
+
+        function enterGiftMode(toId) {
+            const ally=pl(toId);
+            if (!ally?.alive || S.phase!=='PLAYING' || S.you.giftCd || S.you.points<1) return;
+            S.relocating=false; syncCapSelect(); closeAllWindows();
+            S.gift={to:toId};
+            $('giftBarText').textContent=`${ally.name} → PUAN VER · Bakiye: ${S.you.points}`;
+            $('giftAmount').max=S.you.points;
+            $('giftAmount').value=1;
+            $('giftBar').style.display='flex';
+            $('giftAmount').focus();
+        }
+        function confirmGift() {
+            if (!S.gift) return;
+            const amount=$('giftAmount').valueAsNumber;
+            if (!Number.isSafeInteger(amount) || amount<1 || amount>S.you.points)
+                return toastOnce('giftamount','Bakiyen içinde tam sayı gir.','bad');
+            Net.send({t:'gift',to:S.gift.to,amount});
+            exitGiftMode();
+        }
+        function exitGiftMode(silent) {
+            S.gift = null;
+            $('giftBar').style.display = 'none';
+            if (!silent) updateHud();
+        }
+
+        /* ================================================== BAŞLANGIÇ ====== */
+        initJoinForm();
+        if (window.pxSyncLayoutButtons) pxSyncLayoutButtons();
+        updateLayoutBtn();
+        requestAnimationFrame(drawMap);
+
+        (function boot() {
+            const tok = store('session', 'px_token'), url = store('session', 'px_url');
+            if (tok && url && validWsUrl(url)) return connect(null, url, tok);          // sayfa yenilense bile oturuma dön
+            if (store('session', 'px_autojoin')) { store('session', 'px_autojoin', null); joinFromForm(true); }   // ana menüden geldi
+        })();
+
+    </script>
+</body>
+</html>
