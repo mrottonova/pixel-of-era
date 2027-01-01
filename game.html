@@ -772,7 +772,7 @@
     </section>
     <script src="core.js?v=coast1"></script>
     <script src="aviation.js?v=orders10"></script>
-    <script src="industry.js?v=orders10"></script>
+    <script src="industry.js?v=orders11"></script>
     <script src="council.js?v=3"></script>
     <script>
         /* ====================================================================
@@ -1290,7 +1290,7 @@
             private1v1Logs = {}; unreadMessages = {};
             showLobbyError(msg || '');
         }
-        function leaveToMenu() { Net.stop(); store('session', 'px_token', null); location.href = 'index.html'; }
+        function leaveToMenu() { Net.stop(); if(!window.era33)store('session', 'px_token', null); location.href = 'index.html'; }
 
         function enterGame() {
             ui = 'GAME';
@@ -1300,6 +1300,7 @@
             $('overOverlay').style.display = 'none';
             centeredOnCapital = false;
             scale = isMobileLayout() ? Math.max(0.35, Math.min(1.2, window.innerWidth / (COLS * gridSize) * 1.8)) : 1.2;
+            if(window.era33)scale=Math.max(1.5,innerWidth/COLS,innerHeight/ROWS);
             offsetX = (window.innerWidth - COLS * gridSize * scale) / 2;
             offsetY = isMobileLayout() ? 70 : 60;
             if (isMobileLayout() && !$('leftNewspaperChat').classList.contains('collapsed')) toggleNews();   // küçük ekranda haber paneli kapalı başlar
@@ -1725,7 +1726,7 @@
             const v = S.grid ? S.grid[idx] : (LAND_MASK[idx] ? -1 : 0);
             let rgb;
             if (LAND_MASK[idx]) {
-                rgb = S.blue?.has(v)?[37,120,255]:v > 0 ? (isCapitalCell(idx, v) ? darkRgbOfOwner(v) : rgbOfOwner(v)) : LAND_RGB;
+                rgb = !window.era33&&S.blue?.has(v)?[37,120,255]:v > 0 ? (isCapitalCell(idx, v) ? darkRgbOfOwner(v) : rgbOfOwner(v)) : LAND_RGB;
             } else if (v > 0) {
                 const o = rgbOfOwner(v); // deniz köprüsü: %50 şeffaf oyuncu rengi
                 rgb = [SEA_RGB[0] * 0.5 + o[0] * 0.5, SEA_RGB[1] * 0.5 + o[1] * 0.5, SEA_RGB[2] * 0.5 + o[2] * 0.5];
@@ -1869,6 +1870,7 @@
             drawPending(ts);
             drawIndustry(ts);
             drawCapitalFlags(ts);
+            window.era33?.draw();
             const troops=visibleArmies(S.you);
             const units=[];
             for (const army of troops) {
@@ -2118,6 +2120,7 @@
             $('armyMerge').style.display=army.naval?'none':'';
             $('armyMerge').textContent=group?`BİRLEŞTİR (${selectedGroup.size})`:'BİRLEŞTİR';
             const menu=$('armyContext');
+            window.era33?.army(menu,army);
             menu.hidden=false;
             menu.style.left=Math.max(0,Math.min(e.clientX,innerWidth-menu.offsetWidth-6))+'px';
             menu.style.top=Math.max(0,Math.min(e.clientY,innerHeight-menu.offsetHeight-6))+'px';
@@ -2693,6 +2696,7 @@
                 grid.appendChild(mkBtn('ally','ORTAK İTTİFAK',false,()=>openCouncil('union')));
             }
             box.appendChild(grid);
+            window.era33?.actions(t,box,grid);
         }
 
         function enterGiftMode(toId) {
@@ -2727,6 +2731,12 @@
         requestAnimationFrame(drawMap);
 
         (function boot() {
+            if(new URLSearchParams(location.search).get('era')==='1933'){
+                const script=document.createElement('script');
+                script.src='campaign1933.js?v=1';
+                document.body.append(script);
+                return;
+            }
             const tok = store('session', 'px_token'), url = store('session', 'px_url');
             if (tok && url && validWsUrl(url)) return connect(null, url, tok);          // sayfa yenilense bile oturuma dön
             if (store('session', 'px_autojoin')) { store('session', 'px_autojoin', null); joinFromForm(true); }   // ana menüden geldi

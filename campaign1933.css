@@ -1,0 +1,51 @@
+.era33 #lobbyOverlay,.era33 [hidden]{display:none!important}
+#eraPick{position:fixed;inset:0;background:radial-gradient(ellipse at top,#234252,#0b1821 74%);z-index:1800;overflow:auto;color:#f6ecd5;display:grid;place-items:center;font:500 15px/1.4 system-ui,sans-serif}
+#eraPick main{width:min(1210px,94vw);padding:24px 0}
+#eraPick header,.eraTitle,#eraPick footer{display:flex;justify-content:space-between;align-items:center;gap:14px}
+#eraPick header{margin-bottom:18px}
+#eraPick small,#eraPick a,.eraTitle b,#eraFocus,.refresh33{color:#f2c177;font:10px/1.6 'Press Start 2P',monospace}
+#eraPick a{text-decoration:none}
+#eraPick h1{margin:10px 0 0;color:#fff4d9;letter-spacing:-1px;font:36px/1.2 'Press Start 2P',monospace}
+#eraPick h1 span{font:600 clamp(16px,2.5vw,28px)/1.2 system-ui,sans-serif;letter-spacing:0}
+.eraGrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(315px,31%);gap:14px}
+.eraAtlas,#eraPick aside,#eraInbox,#eraBar{background:#142939;border:2px solid #536675;box-shadow:4px 5px #08131b}
+.eraAtlas{position:relative;align-self:center;border-color:#bda477}
+#eraMap{display:block;width:100%;image-rendering:pixelated;cursor:crosshair}
+#eraFocus{position:absolute;bottom:12px;left:12px;display:flex;align-items:center;gap:10px;padding:9px;background:#0d1e29ed;pointer-events:none;max-width:90%}
+#eraPick aside{display:flex;flex-direction:column;min-height:0;height:clamp(390px,45vw,600px);padding:18px}
+.eraTitle{font-size:21px}
+.eraTitle b{font-size:13px;color:#ffdd8b}
+#eraInfo{color:#c4d3d8;margin:8px 0 15px;min-height:42px;font-size:14px}
+#eraList{overflow:auto;scrollbar-color:#a88e62 #12202b;display:flex;flex-direction:column;gap:6px;padding-right:4px}
+#eraList button,#eraInbox button,#eraBar button{display:flex;align-items:center;text-align:left;gap:10px;border:1px solid #4a6374;padding:10px;color:#f3f4ef;background:#223e50;cursor:pointer;font:bold 14px/1.35 system-ui,sans-serif}
+#eraList button span{margin-left:auto;font-size:12px;color:#ffd58d}
+#eraList button:hover:enabled,#eraInbox button:hover,#eraBar button:hover{background:#335871;border-color:#e4c17f}
+#eraList button:disabled{opacity:.5;cursor:default}
+#eraList .chosen:disabled{opacity:1;background:#205248;border-color:#83dba3}
+#eraList .room33{padding:14px}
+#eraList .refresh33{background:transparent;justify-content:center;font-size:12px;color:#ccdae0}
+#eraPick img{width:36px;height:18px;image-rendering:pixelated;box-shadow:0 0 0 1px #ffffff40}
+#eraPick footer{font-size:13px;color:#afc1cb;margin-top:18px;flex-wrap:wrap}
+#eraPick footer a{font:600 13px system-ui}
+#eraTab{position:fixed;bottom:55px;left:12px;z-index:88;background:#203b50;color:#ffda88;font-size:8px}
+#eraTab.urgent{background:#844a20;border-color:#ffe199}
+#eraInbox,#eraBar{position:fixed;z-index:402;padding:12px;font:600 14px/1.5 system-ui;color:#fff1d0}
+#eraInbox{bottom:100px;left:12px;width:min(350px,90vw);max-height:68dvh;overflow:auto}
+#eraInbox button,#eraBar button{display:inline-flex;margin:3px;font-size:12px;padding:7px}
+#eraBar{bottom:16px;left:50%;transform:translateX(-50%);width:max-content;max-width:92vw}
+.era33 #chat1v1Window{top:8vh;max-height:86dvh;height:640px;overflow:auto}
+.era33 #diploActions{flex-shrink:0}
+.era33 #chat1v1Messages{min-height:76px}
+.era33 #armyContext{max-height:90dvh;overflow:auto}
+.era33 .general33{color:#ffe095;background:#244c48}
+@media(max-width:760px){
+  #eraPick main{padding:14px 0}
+  #eraPick h1{font-size:22px}
+  #eraPick small,#eraPick a,#eraFocus{font-size:8px}
+  .eraGrid{grid-template-columns:1fr}
+  .eraAtlas{width:min(94vw,51vh);justify-self:center}
+  #eraPick aside{height:45dvh;min-height:295px;padding:10px}
+  #eraInfo{min-height:0;font-size:13px}
+  #eraList button{padding:7px;font-size:13px}
+  #eraFocus{bottom:3px;left:3px;padding:5px}
+}

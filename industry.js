@@ -179,7 +179,7 @@ function updateIndustry() {
     for(const el of $('industryList').children)
         el.classList.toggle('insufficient',points<plants[el.dataset.type].cost);
     const income=sites().filter(b=>b.owner===S.me && b.type==='factory'&&!b.constructing&&!b.disabled).length;
-    $('industryIncome').textContent=(S.you.atWar?'Savaşta zar geliri yok. ':'')+`Fabrika +${income} · Şehir +${S.you.city?.income||0} / tur · Piyade hasarı +%${S.you.city?.bonus||0} (en fazla %12)`;
+    $('industryIncome').textContent=(S.you.atWar?'Savaşta zar geliri yok. ':'')+`Fabrika +${income} · Şehir +${S.you.city?.income||0} / tur · Piyade hasarı +%${S.you.city?.bonus||0}`+(window.era33&&S.me===1?' (Almanya +%15 dahil)':' (en fazla %12)');
     if(!selectedBuildingId) return;
     const b=currentSite();
     if(!b) return closeBuildingDetail();

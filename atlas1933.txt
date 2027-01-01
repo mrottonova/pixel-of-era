@@ -1,0 +1,19 @@
+Pixel of Era • 1933 — Avrupa, Kuzey Afrika ve Yakın Doğu
+Sınırlar: André Ourednik ve Historical Basemaps katkıcıları, GPL-3.0.
+https://github.com/aourednik/historical-basemaps/tree/master/geojson
+world_1930.geojson ve world_1938.geojson katmanlarından 675×500 piksel
+ızgaraya uyarlama, elle düzeltilen hatlar ve oyun kıyılarına kırpma.
+Türkiye: Natural Earth 1:50m Admin 0, kamu malı, naturalearthdata.com.
+Hatay dahil günümüz Türkiye sınırı, Afrika'da bağımsız devletler ve
+bu devletlerin modern sınır ve bayrakları senaryo tercihidir. Devletler, sömürge
+yönetimleri ve mandalar oynanabilir idari bloklara indirgenmiştir. Mikrodevletler,
+adalar, sınırdaki küçük bölgeler ve bayrak armaları sadeleştirilmiştir.
+Harita dışındaki başkentler en yakın kara noktasına taşınmıştır.
+Almanya: Mart 1933'ten itibaren kullanılan siyah-beyaz-kırmızı ulusal bayrak.
+İlişki puanları, ordu, kaynak ve diplomasi olayları oyun kurallarıdır.
+Türetilen sınır verisi GPL-3.0: /atlas-license.txt
+Kaynak üretici: /atlas1933.py (Pillow). Betiğin yanında public/pixel_map.js,
+world_1930.geojson, world_1938.geojson ve modern.geojson bulunmalıdır.
+https://raw.githubusercontent.com/aourednik/historical-basemaps/master/geojson/world_1930.geojson
+https://raw.githubusercontent.com/aourednik/historical-basemaps/master/geojson/world_1938.geojson
+https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_50m_admin_0_countries.geojson → modern.geojson
