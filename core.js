@@ -1508,6 +1508,8 @@
         return false;
       }
       const war=this.hostile(p.id,q.id);
+      // Ships and embarked armies can scout the shore without declaring war.
+      if(b&&own.some(v=>!LAND_MASK[v.idx]&&dist(v.idx)<=12))return true;
       if(own.some(v=>dist(v.idx)<=(LAND_MASK[v.idx]?(war?12:3):war&&isShip(v)?specOf(v).range:3)))return true;
       const x=idx%COLS,y=Math.floor(idx/COLS),edge=b&&b.type!=='capital'?3:0,r=war?9:3;
       for(let row=Math.max(0,y-r);row<=Math.min(ROWS-1,y+edge+r);row++)
@@ -1998,6 +2000,7 @@
       for (const p of this.players.values()) {
         p.pool = this.cfg.START_POOL; p.px = 0; p.capital = -1; p.needCapital = false; p.capDue = 0;
         p.points = 0; p.dice = [0, 0]; p.queue = []; p.queued = new Set();
+        p.infantryRound=null;
         p.alive = true; p.siege = false; p.lost = {}; p.botDue = p.isBot ? (2 + Math.floor(this.rng() * 4)) : 0;
         // economy reset
         p.money = this.cfg.START_MONEY;
@@ -2962,6 +2965,26 @@
       const has=type=>owned.some(b=>b.type===type);
       const ready=type=>owned.find(b=>b.type===type&&!b.constructing);
       const war=this.hasActiveWar(p.id),units=troops(p);
+      const buy=(kind,budget)=>{
+        const s=PRODUCTS[kind];
+        const plant=owned.find(b=>b.type===s.plant&&!b.constructing&&!(b.trainingUntil>this.nowMs));
+        const amount=Math.floor(Math.min(budget,p.points)/s.price)*s.price;
+        return !!plant&&amount>0&&this.produceFor(p.id,kind,plant.id,amount).ok;
+      };
+      // Spend from actual income. Keep money for industry in peace and reinforcements in war.
+      const depleted=p.infantry<500;
+      const reserve=!has('factory')&&p.points>=INDUSTRY.factory.cost+2?INDUSTRY.factory.cost:
+        depleted||war?0:Math.max(6,Math.ceil(p.points*.45));
+      const recruit=()=>{
+        const budget=p.points-reserve;
+        const kind=!depleted&&budget>=8&&this.rng()<.15?'gunner':'infantry';
+        if(!buy(kind,budget))return false;
+        p.infantryRound=this.round;
+        return true;
+      };
+      const saveForIndustry=!war&&p.infantry>=1500&&p.infantryRound===this.round-1;
+      if(!saveForIndustry&&ready('barracks')&&(depleted||p.infantryRound!==this.round)&&
+          (war||depleted||has('factory'))&&recruit())return;
       const damaged=owned.find(b=>b.hp<=150&&!b.repairUntil);
       if(damaged&&p.points>=2){this.maintain(p,{t:'repair',id:damaged.id});return;}
       const city=ready('city');
@@ -2998,10 +3021,6 @@
         }
         if(placed) return;
       }
-      const buy=(kind,limit)=>{
-        const s=PRODUCTS[kind],amount=Math.floor(Math.min(limit,p.points)/s.price)*s.price;
-        this.produceFor(p.id,kind,ready(s.plant).id,amount);
-      };
       if(ready('hangar')&&!(ready('hangar').trainingUntil>this.nowMs)&&p.infantry>=800&&p.aircraft.length<2) {
         const kind=['fighter','bomber','recon'][(p.id+p.aircraft.length)%3];
         if(p.points>=PRODUCTS[kind].price){buy(kind,PRODUCTS[kind].price);return;}
@@ -3014,8 +3033,7 @@
         buy(kind,PRODUCTS[kind].price);
       } else if(ready('tank_industry') && p.infantry>=500 && units.filter(isTank).length<3)
         buy(p.points>=3&&this.rng()<.3?'tank_heavy':this.rng()<.5?'tank_light':'tank_medium',3);
-      else if(ready('barracks') && (war || p.infantry<1500) && p.points>=2 && !(ready('barracks').trainingUntil>this.nowMs))
-        buy(p.infantry>=500&&p.points>=4&&this.rng()<.45?'gunner':'infantry',6);
+      else if(ready('barracks')&&p.infantryRound!==this.round) recruit();
     }
 
     botDiplomacy(p) {

@@ -770,7 +770,7 @@
         <div class="industryHead"><strong id="councilTitle"></strong><button onclick="closeAllWindows()" aria-label="Kapat">✕</button></div>
         <div id="councilTabs"></div><div id="councilBody"></div>
     </section>
-    <script src="core.js?v=orders10"></script>
+    <script src="core.js?v=coast1"></script>
     <script src="aviation.js?v=orders10"></script>
     <script src="industry.js?v=orders10"></script>
     <script src="council.js?v=3"></script>
@@ -2253,6 +2253,17 @@
             if (ui !== 'GAME' || !S.grid) return;
             let idx = cellFromEvent(e);
             if (idx < 0) return;
+            if(fresh&&S.phase==='PLAYING'&&(selectedArmyId||selectedGroup.size)&&
+                !S.gift&&!occupyId&&!flightOrder&&!pendingBuildKind&&!capSelectActive()) {
+                const hit=armyAt(idx);
+                if(hit&&(hit.id===selectedArmyId||selectedGroup.has(hit.id))) {
+                    selectedArmyId=null;clearGroup();setArmyMode();
+                    $('unitSelectionToast')?.remove();
+                    delete toastSeen.unitselect;
+                    $('armyContext').hidden=true;
+                    return;
+                }
+            }
             if(fresh&&(selectedArmyId||selectedGroup.size||flightOrder?.mode==='strike')&&!occupyId&&!pendingBuildKind){
                 for(const p of S.players.values())if(p.alive&&p.cap>=0&&clientView.activeWar(S.me,p.id)){
                     const dx=idx%COLS-p.cap%COLS,dy=Math.floor(idx/COLS)-Math.floor(p.cap/COLS);
@@ -2281,13 +2292,6 @@
                 if (!fresh) return;
                 const army=armyAt(idx);
                 const selected=(S.you.armies||[]).find(a=>a.id===selectedArmyId);
-                if(selected&&army?.id===selected.id) {
-                    selectedArmyId=null;clearGroup();setArmyMode();
-                    $('unitSelectionToast')?.remove();
-                    delete toastSeen.unitselect;
-                    $('armyContext').hidden=true;
-                    return;
-                }
                 if (selected && !selected.fighting && (army?.fighting || clientView.activeWar(S.me,S.grid[idx]))) {
                     Net.send({t:'move_infantry',id:selected.id,idx:army?.fighting ? army.idx : idx});
                 } else if (army) {
