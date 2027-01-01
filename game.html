@@ -2062,17 +2062,11 @@
             if(!countryTip.contains(e.target)) countryTip.hidden=true;
         });
         window.addEventListener('keydown',e=>{if(e.key==='Escape')countryTip.hidden=true;});
-        canvas.addEventListener('contextmenu', e => {
-            e.preventDefault();
-            if(occupyId||performance.now()<skipContext)return;
-            const idx=cellFromEvent(e);
-            const capital=S.grid&&foreignCapitalAt(idx);
-            const country=capital||pl(S.grid?.[idx]);
+        function showCountryMenu(e,country,canTalk) {
             countryTip.hidden=!country;
             if(country){
                 countryTip.textContent=country.name;
                 clearTimeout(countryTimeout);
-                const canTalk=country.id!==S.me&&country.alive&&S.you.alive&&S.phase==='PLAYING'&&!flightOrder&&!pendingBuildKind&&!S.gift&&!capSelectActive()&&(capital||!armyAt(idx));
                 countryTip.style.pointerEvents=canTalk?'auto':'none';
                 if(canTalk) {
                     const btn=document.createElement('button');
@@ -2086,8 +2080,18 @@
                 } else countryTimeout=setTimeout(()=>countryTip.hidden=true,2200);
                 countryTip.style.left=Math.max(0,Math.min(e.clientX+10,innerWidth-countryTip.offsetWidth-5))+'px';
                 countryTip.style.top=Math.max(0,Math.min(e.clientY-countryTip.offsetHeight-6,innerHeight-countryTip.offsetHeight-5))+'px';
-                if(canTalk&&(capital||!buildingAt(idx))) return;
             }
+        }
+        canvas.addEventListener('contextmenu', e => {
+            e.preventDefault();
+            if(occupyId||performance.now()<skipContext)return;
+            const idx=cellFromEvent(e);
+            const capital=S.grid&&foreignCapitalAt(idx);
+            const owner=pl(S.grid?.[idx]);
+            const country=owner?.alive&&owner.id!==S.me?owner:capital||owner;
+            const canTalk=country?.alive&&country.id!==S.me&&S.you.alive&&S.phase==='PLAYING'&&!flightOrder&&!pendingBuildKind&&!S.gift&&!capSelectActive()&&(capital||!armyAt(idx));
+            showCountryMenu(e,country,canTalk);
+            if(canTalk&&(capital||!buildingAt(idx))) return;
             if(flightOrder){clearGroup();isDragging=false;return;}
             if(pendingBuildKind) {setArmyMode(false);return;}
             const deck=armyAt(idx);
@@ -2292,6 +2296,10 @@
                 if (!fresh) return;
                 const army=armyAt(idx);
                 const selected=(S.you.armies||[]).find(a=>a.id===selectedArmyId);
+                const country=pl(S.grid[idx]);
+                if(!selected&&!army&&country?.alive&&country.id!==S.me) {
+                    return showCountryMenu(e,country,true);
+                }
                 if (selected && !selected.fighting && (army?.fighting || clientView.activeWar(S.me,S.grid[idx]))) {
                     Net.send({t:'move_infantry',id:selected.id,idx:army?.fighting ? army.idx : idx});
                 } else if (army) {
