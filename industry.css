@@ -20,7 +20,8 @@
 #chooseProduct button[aria-pressed=true]{color:#ffdb8c;border-color:#ffdb8c;background:#394d41}
 #production .industryHead button{font:18px monospace;padding:0 6px}
 #production button.full{width:100%;margin-top:8px;padding:10px}
-#production #produceNow{background:#d6ae58;color:#18241d;font-weight:900}
+#production #produceNow{background:#ffcf69;color:#18241d;font-size:14px;line-height:1.5;font-weight:900}
+#toastBox .toast.production{font-size:15px;color:#ffe099;border-color:#72de93;background:#102e26;text-align:center}
 #production button:disabled{opacity:.5;cursor:default}
 #budget{width:100%;margin:14px 0 5px;accent-color:#ffcd65;cursor:pointer}
 #budgetTicks{height:6px;background:repeating-linear-gradient(to right,#cbbb94 0 1px,transparent 1px var(--interval));border-right:1px solid #cbbb94;margin:0 7px 10px}

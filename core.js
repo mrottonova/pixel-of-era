@@ -930,19 +930,20 @@
         return {ok:false,code:'no_building',text:'Bu tesis üretime hazır değil.'};
       if(!Number.isSafeInteger(spend)||spend<spec.price||spend%spec.price||spend>p.points)
         return {ok:false,code:'no_points',text:'Puan yetmiyor veya geçersiz miktar.'};
+      if(b.trainingUntil>this.nowMs)
+        return {ok:false,code:'training',text:`Yeni sipariş için ${Math.ceil((b.trainingUntil-this.nowMs)/1000)} sn bekle.`};
+      const nextOrder=this.nowMs+10000;
       if(b.type==='hangar') {
-        if(b.trainingUntil>this.nowMs)return {ok:false,code:'training',text:'Uçak fabrikası henüz yeni siparişe hazır değil.'};
         if(spend!==spec.price||basedAt(p,b.id)>=3)
           return {ok:false,code:'capacity',text:'Tek uçak sipariş et. Fabrikada en fazla üç uçak konuşlanabilir.'};
         p.points-=spend;
-        b.trainingUntil=this.nowMs+30000;
+        b.trainingUntil=nextOrder;
         const idx=stripCenter(b);
         p.aircraft.push({id:'f'+this.nextUnitId++,kind,base:b.id,idx,x:idx%COLS,y:Math.floor(idx/COLS),
           hp:spec.hp,state:'parked',ready:0});
+        this.notice(pid,`+1 ${spec.unit} hazır`,'production');
         this.emitYou(pid);return {ok:true};
       }
-      if(b.type==='barracks'&&b.trainingUntil>this.nowMs)
-        return {ok:false,code:'training',text:'Eğitim süresinin bitmesini bekle.'};
       if(kind==='carrier'&&spend!==spec.price)return {ok:false,code:'capacity',text:'Tek seferde bir uçak gemisi üret.'};
       const water=b.type==='harbor',type=spec.type;
       // Prefer a free exit just outside the sprite, still touching the facility.
@@ -960,16 +961,14 @@
       const same=existing.find(u=>u.type===type && positions.includes(u.idx) && !u.fighting && u.target===null && !u.crossing && !u.capture);
       if(idx===undefined&&(!same||type==='carrier')) return {ok:false,code:'occupied',text:'Önce tesisin çıkışını boşalt.'};
       p.points-=spend;
-      if(b.type==='barracks') {
-        p.infantry+=count;
-        b.trainingUntil=this.nowMs+count*100;
-      }
+      b.trainingUntil=nextOrder;
+      if(b.type==='barracks') p.infantry+=count;
       if(idx===undefined) same.count+=count;
       else {
         const u={id:'a'+this.nextUnitId++,idx,count,type,target:null,stepMs:0,capture:null};
         if(!p.unit) p.unit=u;else p.extraUnits.push(u);
       }
-      this.notice(pid,`${count} ${spec.unit} hazır.`,'ok');
+      this.notice(pid,`+${count.toLocaleString('tr-TR')} ${spec.unit} hazır`,'production');
       this.emitYou(pid);
       return {ok:true};
     }

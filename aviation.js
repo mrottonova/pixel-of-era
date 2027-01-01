@@ -42,7 +42,7 @@ function updateFlightPanel(b,mine) {
         button('PİSTİ YÜKSELT · +5 piksel · 10 puan',()=>Net.send({t:'upgrade_runway',id:b.id}));
     if(!planes.length) {
         const note=document.createElement('footer');
-        note.textContent=b.type==='hangar'?'3 uçak · Sipariş aralığı 30 sn':'Kapasite: 3 uçak · Fabrikadan NAKLET ile buraya uç.';
+        note.textContent=b.type==='hangar'?'3 uçak · Sipariş aralığı 10 sn':'Kapasite: 3 uçak · Fabrikadan NAKLET ile buraya uç.';
         panel.append(note);
     }
     for(const a of planes) {

@@ -193,7 +193,7 @@ function updateIndustry() {
         b.type==='tower'&&!b.constructing&&!b.disabled?'Gözetleme · 15 piksel':
         b.type==='carrier'?'Uçuş güvertesi':b.type==='city'&&!b.constructing&&!b.disabled?
         `Şehir ${b.level}/3 · +${b.level/2} puan/tur · Piyade +%${2*b.level}`:b.type==='hangar'?state.replace('Eğitim','Yeni sipariş'):state;
-    $('plantState').textContent=`${status} · ${Math.ceil(b.hp)}/${b.maxHp} can`;
+    $('plantState').textContent=`${b.training?`Yeni sipariş: ${Math.ceil(b.training/1000)} sn`:status} · ${Math.ceil(b.hp)}/${b.maxHp} can`;
     $('fixSite').hidden=!mine||!burning||!!b.repair||b.disabled;
     $('growCity').hidden=!mine||b.type!=='city'||b.level>=3||b.constructing||b.disabled||burning;
     $('growCity').textContent=`ŞEHRİ GELİŞTİR · ${b.level===1?6:10} puan`;
@@ -220,7 +220,9 @@ function refreshBudget(initial) {
     const amount=Math.min(max,initial??Number(slider.value));
     slider.min=0;slider.max=max;slider.step=spec.price;slider.value=amount;
     $('budgetTicks').style.setProperty('--interval',100/Math.max(1,max/spec.price)+'%');
-    $('orderSummary').textContent=`${amount} / ${S.you.points} puan → ${amount/spec.price*spec.batch} ${spec.unit}`;
+    const count=(amount/spec.price*spec.batch).toLocaleString('tr-TR');
+    $('orderSummary').textContent=`${amount} / ${S.you.points} puan · Bekleme 10 sn`;
+    $('produceNow').textContent=`${count} ${spec.unit.toLocaleUpperCase('tr-TR')} ÜRET`;
     $('produceNow').disabled=amount<spec.price;
 }
 
