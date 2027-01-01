@@ -352,7 +352,7 @@
 
   const INDUSTRY={
     barracks:{name:'Askerî Üs',cost:CONFIG.COST_BARRACKS,tile:0,icon:4,kind:'infantry',unit:'Piyade',batch:100,price:2},
-    hangar:{name:'Uçak Fabrikası',cost:18,tile:4,icon:6,kind:'fighter',width:12},
+    hangar:{name:'Uçak Fabrikası',cost:10,tile:4,icon:6,kind:'fighter',width:12},
     city:{name:'Şehir',cost:8,tile:0,icon:1},
     tower:{name:'Gözetleme Kulesi',cost:6},
     runway:{name:'Uçak Pisti',cost:12,tile:1,icon:3},
@@ -380,9 +380,9 @@
     artillery:{...INDUSTRY.foundry,plant:'foundry',type:'artillery',hp:95,step:750,range:9,reload:5000,rounds:1,site:45},
     infantry:{...INDUSTRY.barracks,plant:'barracks'},
     gunner:{plant:'barracks',unit:'Makineli Piyade',type:'gunner',price:4,batch:100,cycle:2500,burst:1500,power:3},
-    bomber:{plant:'hangar',unit:'Bombardıman',price:38,fuel:40,batch:1,range:30,hp:160,tile:0,speed:5,air:25,site:90,ground:65,sea:45},
-    fighter:{plant:'hangar',unit:'Avcı',price:28,fuel:30,batch:1,range:25,hp:125,tile:1,speed:8,air:65,site:22,ground:16,sea:52},
-    recon:{plant:'hangar',unit:'Keşif',price:16,fuel:20,batch:1,range:15,hp:75,tile:2,speed:6,air:12,site:6,ground:5,sea:8},
+    bomber:{plant:'hangar',unit:'Bombardıman',price:19,fuel:40,batch:1,range:30,hp:160,tile:0,speed:5,air:25,site:90,ground:65,sea:45},
+    fighter:{plant:'hangar',unit:'Avcı',price:14,fuel:30,batch:1,range:25,hp:125,tile:1,speed:8,air:65,site:22,ground:16,sea:52},
+    recon:{plant:'hangar',unit:'Keşif',price:8,fuel:20,batch:1,range:15,hp:75,tile:2,speed:6,air:12,site:6,ground:5,sea:8},
     carrier:{plant:'harbor',unit:'Uçak Gemisi',type:'carrier',price:22,batch:1,hp:1450,step:420,range:2,rounds:2,reload:6500,damage:38,landing:45,site:10},
     tank_light:{plant:'tank_industry',unit:'Hafif Tank',type:'light',price:1,batch:7,cycle:3500,burst:2000,power:2,hp:18,step:310},
     tank_medium:{...INDUSTRY.tank_industry,plant:'tank_industry',type:'medium',cycle:2000,damage:60,hp:28,step:347},
@@ -887,7 +887,7 @@
     buildingView(p) {
       const own=troops(p),list=[];
       for(const q of this.players.values()) for(const b of q.buildings) {
-        if(p!==q && !this.canSee(p,q,b.cell,own,b)) continue;
+        if(p!==q && !this.isAlly(p.id,q.id) && !this.canSee(p,q,b.cell,own,b)) continue;
         list.push({id:b.id,owner:q.id,type:b.type,cell:b.cell,hp:b.hp,maxHp:300,
           level:b.level||0,training:Math.max(0,(b.trainingUntil||0)-this.nowMs),repair:Math.max(0,(b.repairUntil||0)-this.nowMs),
           constructing:b.constructing,disabled:!this.controlsBuilding(q,b),
@@ -935,14 +935,14 @@
         if(spend!==spec.price||basedAt(p,b.id)>=3)
           return {ok:false,code:'capacity',text:'Tek uçak sipariş et. Fabrikada en fazla üç uçak konuşlanabilir.'};
         p.points-=spend;
-        b.trainingUntil=this.nowMs+120000;
+        b.trainingUntil=this.nowMs+30000;
         const idx=stripCenter(b);
         p.aircraft.push({id:'f'+this.nextUnitId++,kind,base:b.id,idx,x:idx%COLS,y:Math.floor(idx/COLS),
           hp:spec.hp,state:'parked',ready:0});
         this.emitYou(pid);return {ok:true};
       }
-      if(b.type==='barracks'&&(b.trainingUntil>this.nowMs||spend>spec.price*3))
-        return {ok:false,code:'training',text:'Üs başına en fazla 300 asker. Eğitim süresinin bitmesini bekle.'};
+      if(b.type==='barracks'&&b.trainingUntil>this.nowMs)
+        return {ok:false,code:'training',text:'Eğitim süresinin bitmesini bekle.'};
       if(kind==='carrier'&&spend!==spec.price)return {ok:false,code:'capacity',text:'Tek seferde bir uçak gemisi üret.'};
       const water=b.type==='harbor',type=spec.type;
       // Prefer a free exit just outside the sprite, still touching the facility.

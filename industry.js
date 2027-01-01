@@ -184,9 +184,10 @@ function updateIndustry() {
     const b=currentSite();
     if(!b) return closeBuildingDetail();
     const s=b.type==='carrier'?{name:'Uçak Gemisi'}:plants[b.type],mine=b.owner===S.me;
-    $('plantTitle').textContent=s.name.toLocaleUpperCase('tr-TR');
+    const allied=!mine&&isAlly(S.me,b.owner);
+    $('plantTitle').textContent=s.name.toLocaleUpperCase('tr-TR')+(allied?` · ${pl(b.owner)?.name||'Müttefik'}`:'');
     const state=b.constructing?`İnşaat · ${Math.ceil(b.constructionMs/1000)} sn`:b.disabled?'Toprak kontrolü eksik':b.type==='runway'?`Pist · ${b.level}/3 · +${5*b.level} piksel`:b.training?`Eğitim · ${Math.ceil(b.training/1000)} sn`:
-        !mine?'Yabancı tesis':s.kind?'Üretime hazır':'Her tur +1 puan';
+        !mine&&!allied?'Yabancı tesis':s.kind?'Üretime hazır':'Her tur +1 puan';
     const burning=b.type!=='carrier'&&b.hp<=b.maxHp/2;
     const status=b.repair?`Onarılıyor · ${Math.ceil(b.repair/1000)} sn`:burning?'Hasarlı · Onarım gerekli':
         b.type==='tower'&&!b.constructing&&!b.disabled?'Gözetleme · 15 piksel':
@@ -214,7 +215,7 @@ function showBudget(kind) {
 
 function refreshBudget(initial) {
     const spec=products[productKind],slider=$('budget');
-    const limit=spec.plant==='hangar'||spec.type==='carrier'?1:spec.plant==='barracks'?3:Infinity;
+    const limit=spec.plant==='hangar'||spec.type==='carrier'?1:Infinity;
     const max=Math.max(0,Math.min(limit,Math.floor(S.you.points/spec.price))*spec.price);
     const amount=Math.min(max,initial??Number(slider.value));
     slider.min=0;slider.max=max;slider.step=spec.price;slider.value=amount;
