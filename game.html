@@ -885,7 +885,9 @@
         function toastOnce(key, text, kind, gap) {
             const now = Date.now();
             if (toastSeen[key] && now - toastSeen[key] < (gap || 1800)) return;
+            if(key==='unitselect') $('unitSelectionToast')?.remove();
             toastSeen[key] = now; toast(text, kind);
+            if(key==='unitselect') $('toastBox').lastElementChild.id='unitSelectionToast';
         }
 
         /* ===================================================== AĞ KATMANI ====
@@ -2035,24 +2037,59 @@
                 return {army:a, distance:Math.hypot(x-pos.x-(pos.shift||0)/armyArtPixelsPerCell,y-pos.y-(pos.shiftY||0)/armyArtPixelsPerCell)};
             }).filter(item=>item.distance<=Math.max((item.army.naval?63:!LAND_MASK[item.army.idx]?39:item.army.type?26:23)/armyArtPixelsPerCell,5/scale)).sort((a,b)=>a.distance-b.distance)[0]?.army || null;
         }
+        function foreignCapitalAt(idx) {
+            if(idx<0) return;
+            for(const p of S.players.values()) {
+                if(!p.alive||p.id===S.me||p.cap<0||S.grid[p.cap]!==p.id) continue;
+                const dx=idx%COLS-p.cap%COLS,dy=Math.floor(idx/COLS)-Math.floor(p.cap/COLS);
+                if(Math.abs(dx)<=3&&dy>=-6&&dy<=0) return p;
+            }
+        }
+        function mapDiplomacy(id) {
+            const p=pl(id);
+            countryTip.hidden=true;
+            if(!p?.alive||id===S.me||!S.you.alive||S.phase!=='PLAYING') return;
+            isPainting=isDragging=false;
+            $('armyContext').hidden=true;
+            clearGroup();selectedArmyId=null;setArmyMode();
+            open1v1Chat(p);
+        }
         const countryTip=document.createElement('div');
         countryTip.style.cssText='position:fixed;z-index:300;pointer-events:none;background:#11232e;color:#ffdf97;border:2px solid #ddb569;padding:10px;font-size:10px;box-shadow:3px 3px #101820';
         countryTip.hidden=true;document.body.append(countryTip);
         let countryTimeout;
+        document.addEventListener('pointerdown',e=>{
+            if(!countryTip.contains(e.target)) countryTip.hidden=true;
+        });
+        window.addEventListener('keydown',e=>{if(e.key==='Escape')countryTip.hidden=true;});
         canvas.addEventListener('contextmenu', e => {
             e.preventDefault();
             if(occupyId||performance.now()<skipContext)return;
-            const country=pl(S.grid?.[cellFromEvent(e)]);
+            const idx=cellFromEvent(e);
+            const capital=S.grid&&foreignCapitalAt(idx);
+            const country=capital||pl(S.grid?.[idx]);
             countryTip.hidden=!country;
             if(country){
                 countryTip.textContent=country.name;
+                clearTimeout(countryTimeout);
+                const canTalk=country.id!==S.me&&country.alive&&S.you.alive&&S.phase==='PLAYING'&&!flightOrder&&!pendingBuildKind&&!S.gift&&!capSelectActive()&&(capital||!armyAt(idx));
+                countryTip.style.pointerEvents=canTalk?'auto':'none';
+                if(canTalk) {
+                    const btn=document.createElement('button');
+                    btn.className='pixel-btn';
+                    btn.style.cssText='display:block;width:100%;margin-top:10px';
+                    btn.textContent='DİPLOMASİ';
+                    btn.onclick=()=>mapDiplomacy(country.id);
+                    countryTip.append(btn);
+                    $('armyContext').hidden=true;
+                    closeBuildingDetail();
+                } else countryTimeout=setTimeout(()=>countryTip.hidden=true,2200);
                 countryTip.style.left=Math.max(0,Math.min(e.clientX+10,innerWidth-countryTip.offsetWidth-5))+'px';
-                countryTip.style.top=Math.max(0,e.clientY-46)+'px';
-                clearTimeout(countryTimeout);countryTimeout=setTimeout(()=>countryTip.hidden=true,2200);
+                countryTip.style.top=Math.max(0,Math.min(e.clientY-countryTip.offsetHeight-6,innerHeight-countryTip.offsetHeight-5))+'px';
+                if(canTalk&&(capital||!buildingAt(idx))) return;
             }
             if(flightOrder){clearGroup();isDragging=false;return;}
             if(pendingBuildKind) {setArmyMode(false);return;}
-            const idx=cellFromEvent(e);
             const deck=armyAt(idx);
             if(deck?.type==='carrier'&&S.phase==='PLAYING'&&(idx===deck.idx||!buildingAt(idx)))return openBuilding(deckSite(deck),e);
             const parked=(S.you.aircraft||[]).filter(a=>a.owner===S.me&&a.state==='parked'&&!a.deck);
@@ -2086,6 +2123,7 @@
             if(outline){addPoint(e);return;}
             if (selectionBox) { selectionBox.end=boxPoint(e); return; }
             if (isDragging) {
+                if(Math.hypot(e.clientX-startX-offsetX,e.clientY-startY-offsetY)>3) countryTip.hidden=true;
                 offsetX = e.clientX - startX;
                 offsetY = e.clientY - startY;
                 clampCamera();
@@ -2243,9 +2281,14 @@
                 if (!fresh) return;
                 const army=armyAt(idx);
                 const selected=(S.you.armies||[]).find(a=>a.id===selectedArmyId);
-                // A nearby beach or water cell can be inside the selected sprite's hit area.
-                const nearTarget=army?.id===selected?.id && selected && idx!==selected.idx;
-                if (selected && !selected.fighting && (nearTarget || army?.fighting || clientView.activeWar(S.me,S.grid[idx]))) {
+                if(selected&&army?.id===selected.id) {
+                    selectedArmyId=null;clearGroup();setArmyMode();
+                    $('unitSelectionToast')?.remove();
+                    delete toastSeen.unitselect;
+                    $('armyContext').hidden=true;
+                    return;
+                }
+                if (selected && !selected.fighting && (army?.fighting || clientView.activeWar(S.me,S.grid[idx]))) {
                     Net.send({t:'move_infantry',id:selected.id,idx:army?.fighting ? army.idx : idx});
                 } else if (army) {
                     selectedArmyId=army.id;
